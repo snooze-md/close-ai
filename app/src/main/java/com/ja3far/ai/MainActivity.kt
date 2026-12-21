@@ -49,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -69,6 +70,19 @@ private val Dark = Color(0xFF171717)
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
 private enum class MenuPage { CHAT, SEARCH, LIBRARY, SETTINGS, PERSONALIZE, HELP, ABOUT }
+
+// ✦ استرجاع المحادثة المحفوظة محلياً لو خيار حفظ السجل شغال.
+private fun loadChatHistory(prefs: android.content.SharedPreferences): List<ChatMessage> {
+    if (!prefs.getBoolean("save_history", true)) return emptyList()
+    return try {
+        val array = JSONArray(prefs.getString("chat_history", "[]") ?: "[]")
+        List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            ChatMessage(item.optString("text"), item.optBoolean("fromUser"))
+        }
+    } catch (_: Exception) { emptyList() }
+}
+
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -175,7 +189,7 @@ fun CloseAiApp() {
     var showMenu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(MenuPage.CHAT) }
     var searchText by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var messages by remember { mutableStateOf(loadChatHistory(prefs)) }
     var isLoading by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
@@ -255,7 +269,7 @@ fun CloseAiApp() {
                         isLoading = true
                         scope.launch {
                             val answer = try {
-                                askCloseAi(prompt)
+                                askCloseAi(buildString {\n                                    if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")\n                                    if (responseStyle != "Balanced") append("Answer in a $responseStyle style. ")\n                                    when (responseLanguage) {\n                                        "English" -> append("Reply in English. ")\n                                        "العربية" -> append("Reply in Arabic. ")\n                                        "Darija" -> append("Reply in Moroccan Darija. ")\n                                    }\n                                    append(prompt)\n                                })
                             } catch (e: Exception) {
                                 "حصلت مشكلة أثناء الاتصال بخدمة CLOSE AI: ${e.message ?: "تأكد من الإنترنت وحاول مرة أخرى."}"
                             }
@@ -432,10 +446,10 @@ private fun SettingsPage(
         Text("Settings", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Text("Manage your CLOSE AI app preferences.", color = SubText, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
-        SettingSwitchRow("Notifications", "Allow app notifications when supported.", notifications, onNotifications)
-        SettingSwitchRow("Haptic feedback", "Touch feedback for supported controls.", haptics, onHaptics)
+        SettingSwitchRow("Notifications preference", "Saved for when notification support is added.", notifications, onNotifications)
+        SettingSwitchRow("Haptic feedback preference", "Saved as your preference; vibration effects are not enabled yet.", haptics, onHaptics)
         SettingSwitchRow("Enter to send", "Use the keyboard send action to send messages.", enterToSend, onEnterToSend)
-        SettingSwitchRow("Save chat history", "Keep chat history on this device (local storage support is being prepared).", saveHistory, onSaveHistory)
+        SettingSwitchRow("Save chat history", "Save and restore this conversation locally on this device.", saveHistory, onSaveHistory)
         Spacer(Modifier.height(15.dp))
         HorizontalDivider(color = Line)
         Spacer(Modifier.height(12.dp))
@@ -445,7 +459,7 @@ private fun SettingsPage(
             Spacer(Modifier.width(8.dp))
             Text("Clear current conversation", color = MainText)
         }
-        Text("Settings are saved on this device. Notification and history options are preferences; background notifications and persistent chat sync are not enabled yet.",
+        Text("Settings and chat history are stored locally on this device. Notification delivery, vibration effects and cloud sync are not enabled yet.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
     }
 }

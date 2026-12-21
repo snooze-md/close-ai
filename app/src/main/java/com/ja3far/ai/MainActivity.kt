@@ -17,6 +17,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,13 +83,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun hasInternetConnection(context: Context): Boolean = try {
-    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val network = manager.activeNetwork ?: return false
-    val caps = manager.getNetworkCapabilities(network) ?: return false
-    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-} catch (_: Exception) { false }
+private fun hasInternetConnection(context: Context): Boolean {
+    return try {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (_: Exception) { false }
+}
 
 // ✦ الاتصال بخدمة UnlimitedAI.Chat، مع ترميز السؤال ومعالجة أخطاء الشبكة والرد.
 private suspend fun askCloseAi(prompt: String): String = withContext(Dispatchers.IO) {
@@ -241,7 +245,7 @@ fun CloseAiApp() {
 
         when (page) {
             MenuPage.CHAT -> ChatContent(
-                messages = messages, input = input, isLoading = isLoading,
+                messages = messages, input = input, isLoading = isLoading, enterToSend = enterToSend,
                 onInput = { input = it },
                 onSend = {
                     val prompt = input.trim()
@@ -301,6 +305,7 @@ private fun ChatContent(
     messages: List<ChatMessage>,
     input: String,
     isLoading: Boolean,
+    enterToSend: Boolean,
     onInput: (String) -> Unit,
     onSend: () -> Unit
 ) {
@@ -360,8 +365,8 @@ private fun ChatContent(
                     placeholder = { Text("Message CLOSE AI...", color = SubText, fontSize = 14.sp) },
                     textStyle = androidx.compose.ui.text.TextStyle(color = MainText, fontSize = 14.sp, lineHeight = 20.sp),
                     maxLines = 5, enabled = !isLoading,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { onSend(); keyboard?.hide() }),
+                    keyboardOptions = KeyboardOptions(imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default),
+                    keyboardActions = KeyboardActions(onSend = { if (enterToSend) { onSend(); keyboard?.hide() } }),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
@@ -387,7 +392,7 @@ private fun ChatContent(
 @Composable
 private fun SearchPage(messages: List<ChatMessage>, value: String, onValue: (String) -> Unit) {
     val matches = messages.filter { it.text.contains(value, ignoreCase = true) && value.isNotBlank() }
-    Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 28.dp)) {
         Text("Search conversations", color = MainText, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(value, onValue, modifier = Modifier.fillMaxWidth(),
@@ -402,7 +407,7 @@ private fun SearchPage(messages: List<ChatMessage>, value: String, onValue: (Str
 
 @Composable
 private fun LibraryPage() {
-    Column(Modifier.fillMaxSize().padding(top = 30.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 30.dp)) {
         Text("Your library", color = MainText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
         Text("Your saved items", color = SubText, fontSize = 13.sp)
@@ -423,7 +428,7 @@ private fun SettingsPage(
     saveHistory: Boolean, onSaveHistory: (Boolean) -> Unit,
     onClear: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
         Text("Settings", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Text("Manage your CLOSE AI app preferences.", color = SubText, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
@@ -506,7 +511,7 @@ private fun PersonalizationPage(
 @Composable
 private fun HelpPage(onSubmit: (String) -> Unit) {
     var suggestion by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(top = 26.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 26.dp)) {
         Text("Help center", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(7.dp))
         Text("We are still improving CLOSE AI. Tell us what should be better.", color = SubText, fontSize = 13.sp, lineHeight = 19.sp)

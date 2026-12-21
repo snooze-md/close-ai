@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -15,11 +16,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -71,6 +79,7 @@ class MainActivity : ComponentActivity() {
         // ✦ شريط الحالة أسود وأيقونات البطارية والواي فاي بيضاء وواضحة.
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = 0
 
@@ -130,18 +139,22 @@ private fun StartupScreen() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(Modifier.size(66.dp).background(Dark, RoundedCornerShape(22.dp)), Alignment.Center) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
-        }
+        // ✦ لوجو CLOSE AI ظاهر من غير خلفية أو مربع.
+        Icon(
+            Icons.Default.AutoAwesome,
+            contentDescription = "CLOSE AI logo",
+            tint = Dark,
+            modifier = Modifier.size(76.dp)
+        )
         Spacer(Modifier.height(18.dp))
-        Text("CLOSE AI", color = MainText, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Text("CLOSE AI", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
         Spacer(Modifier.height(7.dp))
-        Text("Your AI assistant", color = SubText, fontSize = 12.sp)
-        Spacer(Modifier.height(42.dp))
+        Text("Your AI assistant", color = SubText, fontSize = 13.sp)
+        Spacer(Modifier.height(34.dp))
         LoadingSkeleton()
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(30.dp))
         CircularProgressIndicator(
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(22.dp),
             color = MainText,
             strokeWidth = 2.dp
         )
@@ -161,7 +174,7 @@ fun CloseAiApp() {
     // ✦ شاشة البداية تظهر بس لو الجهاز متصل بالإنترنت، وبعدها تختفي بسرعة.
     LaunchedEffect(Unit) {
         val online = hasInternetConnection(context)
-        if (online) delay(850)
+        if (online) delay(1250)
         showStartup = false
     }
 
@@ -170,11 +183,11 @@ fun CloseAiApp() {
         return
     }
 
-    Column(Modifier.fillMaxSize().background(AppBg).padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().background(AppBg).imePadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(42.dp).background(Soft, CircleShape).clickable { showMenu = !showMenu },
+                Modifier.size(42.dp).clip(CircleShape).background(Soft).clickable(onClick = { showMenu = !showMenu }),
                 Alignment.Center
             ) {
                 Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = MainText)
@@ -196,7 +209,7 @@ fun CloseAiApp() {
                 )
             }
             Box(
-                Modifier.size(42.dp).border(1.dp, Line, CircleShape)
+                Modifier.size(42.dp).clip(CircleShape).border(1.dp, Line, CircleShape)
                     .clickable { page = MenuPage.CHAT; messages = emptyList(); input = ""; showMenu = false },
                 Alignment.Center
             ) {
@@ -268,6 +281,11 @@ private fun ChatContent(
     onInput: (String) -> Unit,
     onSend: () -> Unit
 ) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
     Column(Modifier.fillMaxSize()) {
         if (messages.isEmpty()) {
             Column(
@@ -296,6 +314,7 @@ private fun ChatContent(
         } else {
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
                 contentPadding = PaddingValues(vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
@@ -328,14 +347,17 @@ private fun ChatContent(
                 BasicTextField(
                     value = input, onValueChange = onInput,
                     modifier = Modifier.weight(1f).padding(vertical = 11.dp),
-                    textStyle = androidx.compose.ui.text.TextStyle(color = MainText, fontSize = 14.sp),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = MainText, fontSize = 14.sp, lineHeight = 20.sp),
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { onSend(); keyboard?.hide() }),
                     decorationBox = { inner ->
                         if (input.isEmpty()) Text("Message CLOSE AI...", color = SubText, fontSize = 14.sp)
                         inner()
                     }
                 )
                 Box(
-                    Modifier.size(42.dp).background(Dark, CircleShape).clickable(onClick = onSend),
+                    Modifier.size(42.dp).clip(CircleShape).background(Dark).clickable { onSend(); keyboard?.hide() },
                     Alignment.Center
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(18.dp))

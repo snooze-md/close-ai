@@ -87,10 +87,10 @@ import java.net.URLEncoder
 // ✦ ألوان CLOSE AI الأساسية: أبيض وأسود.
 private val closeAiDarkState = mutableStateOf(false)
 private val AppBg get() = if (closeAiDarkState.value) Color(0xFF101010) else Color.White
-private val MainText get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
-private val SubText get() = if (closeAiDarkState.value) Color(0xFFAAAAAA) else Color(0xFF777777)
-private val Soft get() = if (closeAiDarkState.value) Color(0xFF222222) else Color(0xFFF5F5F5)
-private val Line get() = if (closeAiDarkState.value) Color(0xFF333333) else Color(0xFFE9E9E9)
+internal val MainText get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
+internal val SubText get() = if (closeAiDarkState.value) Color(0xFFAAAAAA) else Color(0xFF777777)
+internal val Soft get() = if (closeAiDarkState.value) Color(0xFF222222) else Color(0xFFF5F5F5)
+internal val Line get() = if (closeAiDarkState.value) Color(0xFF333333) else Color(0xFFE9E9E9)
 private val Dark get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
 private val CardBg get() = if (closeAiDarkState.value) Color(0xFF1A1A1A) else Color.White
 private val OnDark get() = if (closeAiDarkState.value) Color(0xFF111111) else Color.White

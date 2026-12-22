@@ -67,6 +67,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -280,6 +282,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var searchText by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(loadChatHistory(prefs)) }
     var isLoading by remember { mutableStateOf(false) }
+    var chatJob by remember { mutableStateOf<Job?>(null) }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var enterToSend by remember { mutableStateOf(prefs.getBoolean("enter_send", true)) }
@@ -504,6 +507,11 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 messages = messages, input = input, isLoading = isLoading, enterToSend = enterToSend,
                 selectedImage = selectedImage, onPickImage = { imagePickerLauncher.launch("image/*") }, onOpenVoice = { page = MenuPage.VOICE_CHAT }, onClearImage = { selectedImage = null },
                 onInput = { input = it },
+                onStop = {
+                    chatJob?.cancel()
+                    chatJob = null
+                    isLoading = false
+                },
                 onSend = {
                     val prompt = input.trim()
                     val imageUri = selectedImage
@@ -513,7 +521,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         input = ""
                         selectedImage = null
                         isLoading = true
-                        scope.launch {
+                        chatJob = scope.launch {
                             try {
                                 val imageDescription = imageUri?.let { uri ->
                                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -546,6 +554,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) }
                                 cloudConversations = CloseAiCloud.conversations(accessToken)
                             } catch (e: Exception) {
+                                if (e is CancellationException) throw e
                                 val error = "تعذر الحصول على رد من CLOSE AI: " + (e.message ?: "حاول مرة أخرى.")
                                 messages = messages + ChatMessage(error, false)
                                 Toast.makeText(context, error, Toast.LENGTH_LONG).show()
@@ -559,13 +568,16 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     val prompt = messages.lastOrNull { it.fromUser }?.text.orEmpty()
                     if (prompt.isNotBlank() && !isLoading) {
                         isLoading = true
-                        scope.launch {
+                        chatJob = scope.launch {
                             val answer = try {
                                 val history = messages.dropLast(2).takeLast(12).map { item ->
                                     JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text)
                                 }
                                 CloseAiServices.deepSeekChat(prompt, history)
-                            } catch (e: Exception) { "CLOSE AI error: ${e.message ?: "Please try again."}" }
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                "CLOSE AI error: ${e.message ?: "Please try again."}"
+                            }
                             messages = messages + ChatMessage(answer, false)
                             try { currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) } }
                             catch (_: Exception) { }
@@ -794,6 +806,7 @@ private fun ChatContent(
     onOpenVoice: () -> Unit,
     onClearImage: () -> Unit,
     onInput: (String) -> Unit,
+    onStop: () -> Unit,
     onSend: () -> Unit,
     onRegenerate: () -> Unit
 ) {
@@ -887,11 +900,14 @@ private fun ChatContent(
                     )
                 )
                 Box(Modifier.padding(start = 4.dp).size(42.dp).clip(CircleShape)
-                    .background(if (isLoading) SubText else Dark).clickable(enabled = !isLoading, onClick = {
-                        if (input.isBlank() && selectedImage == null) onOpenVoice() else onSend()
-                        keyboard?.hide()
+                    .background(if (isLoading) Color(0xFFB3261E) else Dark).clickable(onClick = {
+                        if (isLoading) onStop()
+                        else {
+                            if (input.isBlank() && selectedImage == null) onOpenVoice() else onSend()
+                            keyboard?.hide()
+                        }
                     }), Alignment.Center) {
-                    if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    if (isLoading) Icon(Icons.Default.Stop, contentDescription = "Stop generating", tint = Color.White, modifier = Modifier.size(19.dp))
                     else if (input.isBlank() && selectedImage == null) Icon(Icons.Default.Mic, contentDescription = "Open voice chat", tint = Color.White, modifier = Modifier.size(20.dp))
                     else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(18.dp))
                 }

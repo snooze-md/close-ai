@@ -642,7 +642,7 @@ private fun ChatContent(
     enterToSend: Boolean,
     selectedImage: Uri?,
     onPickImage: () -> Unit,
-    onVoiceInput: () -> Unit,
+    onOpenVoice: () -> Unit,
     onClearImage: () -> Unit,
     onInput: (String) -> Unit,
     onSend: () -> Unit,
@@ -722,7 +722,7 @@ private fun ChatContent(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onPickImage, enabled = !isLoading) { Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Attach image", tint = MainText) }
-                    IconButton(onClick = onVoiceInput, enabled = !isLoading) { Icon(Icons.Default.Mic, contentDescription = "Voice input", tint = MainText) }
+                    
                 TextField(
                     value = input, onValueChange = onInput, modifier = Modifier.weight(1f),
                     placeholder = { Text("Message CLOSE AI...", color = SubText, fontSize = 14.sp) },
@@ -739,9 +739,11 @@ private fun ChatContent(
                 )
                 Box(Modifier.padding(start = 4.dp).size(42.dp).clip(CircleShape)
                     .background(if (isLoading) SubText else Dark).clickable(enabled = !isLoading, onClick = {
-                        onSend(); keyboard?.hide()
+                        if (input.isBlank() && selectedImage == null) onOpenVoice() else onSend()
+                        keyboard?.hide()
                     }), Alignment.Center) {
                     if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    else if (input.isBlank() && selectedImage == null) Icon(Icons.Default.Mic, contentDescription = "Open voice chat", tint = Color.White, modifier = Modifier.size(20.dp))
                     else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
                 }

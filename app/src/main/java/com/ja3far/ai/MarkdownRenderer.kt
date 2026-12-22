@@ -164,7 +164,7 @@ private fun ClickableMarkdownText(
 }
 
 private fun buildInlineMarkdown(source: String, base: Color, bold: Boolean): AnnotatedString = buildAnnotatedString {
-    val token = Regex("""(\\*\\*(.+?)\\*\\*|~~(.+?)~~|\\*(.+?)\\*|`([^`]+)`|\\[([^]]+)]\\((https?://[^ )]+)\\))""")
+    val token = Regex("""(\*\*(.+?)\*\*|~~(.+?)~~|\*(.+?)\*|`([^`]+)`|\[([^]]+)]\((https?://[^ )]+)\))""")
     var cursor = 0
     token.findAll(source).forEach { m ->
         append(source.substring(cursor, m.range.first))
@@ -186,6 +186,30 @@ private fun buildInlineMarkdown(source: String, base: Color, bold: Boolean): Ann
 }
 
 @Composable
+private fun MarkdownTable(rows: List<List<String>>, alignments: List<String>) {
+    val columns = (rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+    Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(10.dp)).background(Soft)) {
+        rows.forEachIndexed { rowIndex, row ->
+            Row(Modifier.wrapContentWidth()) {
+                repeat(columns) { column ->
+                    val value = row.getOrNull(column).orEmpty()
+                    val cellModifier = Modifier.widthIn(min = 92.dp, max = 210.dp).defaultMinSize(minHeight = 38.dp)
+                        .border(0.5.dp, Line).padding(horizontal = 9.dp, vertical = 8.dp)
+                    Box(cellModifier, contentAlignment = when (alignments.getOrNull(column)) {
+                        "center" -> Alignment.Center
+                        "end" -> Alignment.CenterEnd
+                        else -> Alignment.CenterStart
+                    }) {
+                        Text(buildInlineMarkdown(value, MainText, rowIndex == 0),
+                            color = MainText, fontSize = 12.sp, lineHeight = 17.sp,
+                            fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable
 private fun CodeBlockView(language: String, code: String) {
     val clipboard = LocalClipboardManager.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(MdCodeBg)) {
@@ -203,7 +227,7 @@ private fun CodeBlockView(language: String, code: String) {
 }
 
 private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString {
-    val pattern = Regex("""("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|//[^\\n]*|#[^\\n]*|\\b(fun|val|var|class|object|return|if|else|for|while|when|import|package|public|private|const|let|function|def|async|await|from|as|new|try|catch|throw|true|false|null|None|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|TABLE|JOIN|AND|OR)\\b|\\b\\d+(?:\\.\\d+)?\\b)""", RegexOption.IGNORE_CASE)
+    val pattern = Regex("""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|#[^\n]*|\b(fun|val|var|class|object|return|if|else|for|while|when|import|package|public|private|const|let|function|def|async|await|from|as|new|try|catch|throw|true|false|null|None|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|TABLE|JOIN|AND|OR)\b|\b\d+(?:\.\d+)?\b)""", RegexOption.IGNORE_CASE)
     var cursor = 0
     pattern.findAll(code).forEach { m ->
         append(code.substring(cursor, m.range.first))

@@ -440,12 +440,14 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         isLoading = true
                         scope.launch {
                             try {
-                                val imageBytes = imageUri?.let { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("تعذر قراءة الصورة المختارة.") }
-                                val imageBase64 = imageBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
-                                val imageMime = imageUri?.let { context.contentResolver.getType(it) } ?: "image/jpeg"
+                                val imageDescription = imageUri?.let { uri ->
+                                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                        ?: throw IllegalStateException("تعذر قراءة الصورة المختارة.")
+                                    CloseAiServices.imageToPrompt(bytes, context.contentResolver.getType(uri) ?: "image/jpeg", "chat-image")
+                                }
                                 if (currentConversationId == null) currentConversationId = CloseAiCloud.createConversation(accessToken, prompt.take(48).ifBlank { "New chat" }).id
                                 currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "user", prompt.ifBlank { "Image attached" }) }
-                                val answer = askCloseAi(accessToken, buildString {
+                                val systemPrompt = buildString {
                                     if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")
                                     if (responseStyle != "Balanced") append("Answer in a $responseStyle style. ")
                                     when (responseLanguage) {
@@ -454,12 +456,16 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                         "Darija" -> append("Reply in Moroccan Darija. ")
                                     }
                                     append("You are CLOSE AI, a helpful multilingual AI assistant. Detect the latest user's language and reply in that language unless a response language was explicitly selected. ")
-                                    append("Use the conversation history below to stay consistent and answer the latest user request. ")
+                                }
+                                val history = buildList {
+                                    add(JSONObject().put("role", "system").put("content", systemPrompt))
                                     messages.takeLast(12).forEach { item ->
-                                        append(if (item.fromUser) "\nUser: " else "\nCLOSE AI: ")
-                                        append(item.text)
+                                        add(JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text))
                                     }
-                                }, imageBase64, imageMime)
+                                }
+                                val finalPrompt = if (imageDescription.isNullOrBlank()) prompt else
+                                    prompt.ifBlank { "Analyze this image and explain what is shown." } + "\n\nImage description: " + imageDescription
+                                val answer = CloseAiServices.deepSeekChat(finalPrompt, history)
                                 messages = messages + ChatMessage(answer, false)
                                 if (notifications) showCloseAiNotification(context, answer)
                                 currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) }
@@ -480,13 +486,10 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         isLoading = true
                         scope.launch {
                             val answer = try {
-                                askCloseAi(accessToken, buildString {
-                                    append("You are CLOSE AI, a helpful AI assistant created by SNOOZE. ")
-                                    messages.takeLast(12).forEach { item ->
-                                        append(if (item.fromUser) "\\nUser: " else "\\nCLOSE AI: ")
-                                        append(item.text)
-                                    }
-                                })
+                                val history = messages.takeLast(12).map { item ->
+                                    JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text)
+                                }
+                                CloseAiServices.deepSeekChat(prompt, history)
                             } catch (e: Exception) { "CLOSE AI error: ${e.message ?: "Please try again."}" }
                             messages = messages + ChatMessage(answer, false)
                             try { currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) } }
@@ -513,6 +516,40 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     } catch (e: Exception) { Toast.makeText(context, "Could not delete conversation: ${e.message}", Toast.LENGTH_LONG).show() }
                 } })
             MenuPage.LIBRARY -> LibraryPage()
+            MenuPage.IMAGE_STUDIO -> ImageStudioPage(
+                image = studioImage, description = studioDescription, prompt = studioPrompt, onPrompt = { studioPrompt = it },
+                result = studioResult, busy = studioBusy, ratio = studioRatio, onRatio = { studioRatio = it },
+                onPick = { studioImagePickerLauncher.launch("image/*") },
+                onAnalyze = {
+                    val uri = studioImage
+                    if (uri != null && !studioBusy) scope.launch {
+                        studioBusy = true
+                        try {
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("تعذر قراءة الصورة.")
+                            studioDescription = CloseAiServices.imageToPrompt(bytes, context.contentResolver.getType(uri) ?: "image/jpeg", "close-ai-image")
+                            if (studioPrompt.isBlank()) studioPrompt = studioDescription
+                        } catch (e: Exception) { Toast.makeText(context, e.message ?: "Image analysis failed", Toast.LENGTH_LONG).show() }
+                        finally { studioBusy = false }
+                    }
+                },
+                onEdit = {
+                    val uri = studioImage
+                    if (uri != null && studioPrompt.isNotBlank() && !studioBusy) scope.launch {
+                        studioBusy = true
+                        try {
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("تعذر قراءة الصورة.")
+                            val edited = CloseAiServices.editImage(context, bytes, context.contentResolver.getType(uri) ?: "image/jpeg", studioPrompt, studioRatio)
+                            studioResult = edited.imageUri
+                            Toast.makeText(context, "Image edit completed.", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) { Toast.makeText(context, e.message ?: "Image editing failed", Toast.LENGTH_LONG).show() }
+                        finally { studioBusy = false }
+                    }
+                }
+            )
+            MenuPage.VOICE_CHAT -> VoiceChatPage(
+                reply = voiceReply, busy = voiceBusy, speaking = voiceSpeaking, error = voiceError,
+                language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture
+            )
             MenuPage.ACCOUNT -> AccountPage(
                 accessToken = prefs.getString("supabase_access_token", "") ?: "",
                 onSignOut = {

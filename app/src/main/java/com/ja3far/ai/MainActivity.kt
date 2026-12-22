@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -168,7 +170,7 @@ private fun StartupScreen() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Icons.Default.AutoAwesome, contentDescription = "CLOSE AI logo", tint = Dark, modifier = Modifier.size(76.dp))
+        Image(painter = painterResource(R.drawable.mascot), contentDescription = "CLOSE AI crowned robot mascot", modifier = Modifier.size(132.dp))
         Spacer(Modifier.height(18.dp))
         Text("CLOSE AI", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
         Spacer(Modifier.height(7.dp))
@@ -214,7 +216,7 @@ fun CloseAiApp() {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(CircleShape).background(Soft).clickable { showMenu = !showMenu }, Alignment.Center) {
-                Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = MainText)
+                Image(painter = painterResource(R.drawable.mascot), contentDescription = "CLOSE AI mascot", modifier = Modifier.size(38.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -269,7 +271,16 @@ fun CloseAiApp() {
                         isLoading = true
                         scope.launch {
                             val answer = try {
-                                askCloseAi(buildString {\n                                    if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")\n                                    if (responseStyle != "Balanced") append("Answer in a $responseStyle style. ")\n                                    when (responseLanguage) {\n                                        "English" -> append("Reply in English. ")\n                                        "العربية" -> append("Reply in Arabic. ")\n                                        "Darija" -> append("Reply in Moroccan Darija. ")\n                                    }\n                                    append(prompt)\n                                })
+                                askCloseAi(buildString {
+                                    if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")
+                                    if (responseStyle != "Balanced") append("Answer in a $responseStyle style. ")
+                                    when (responseLanguage) {
+                                        "English" -> append("Reply in English. ")
+                                        "العربية" -> append("Reply in Arabic. ")
+                                        "Darija" -> append("Reply in Moroccan Darija. ")
+                                    }
+                                    append(prompt)
+                                })
                             } catch (e: Exception) {
                                 "حصلت مشكلة أثناء الاتصال بخدمة CLOSE AI: ${e.message ?: "تأكد من الإنترنت وحاول مرة أخرى."}"
                             }
@@ -552,7 +563,7 @@ private fun HelpPage(onSubmit: (String) -> Unit) {
 @Composable
 private fun AboutPage() {
     Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
-        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Dark, modifier = Modifier.size(42.dp))
+        Image(painter = painterResource(R.drawable.mascot), contentDescription = "CLOSE AI crowned robot mascot", modifier = Modifier.size(112.dp))
         Spacer(Modifier.height(10.dp))
         Text("CLOSE AI", color = MainText, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Text("Your AI assistant", color = SubText, fontSize = 13.sp)

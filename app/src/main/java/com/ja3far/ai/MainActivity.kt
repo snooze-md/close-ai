@@ -486,7 +486,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         isLoading = true
                         scope.launch {
                             val answer = try {
-                                val history = messages.dropLast(1).takeLast(12).map { item ->
+                                val history = messages.dropLast(2).takeLast(12).map { item ->
                                     JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text)
                                 }
                                 CloseAiServices.deepSeekChat(prompt, history)

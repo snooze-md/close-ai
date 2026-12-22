@@ -11,6 +11,9 @@ import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -149,6 +152,24 @@ private fun showCloseAiNotification(context: Context, message: String) {
     manager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
 }
 
+private fun performCloseAiHaptic(context: Context) {
+    try {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+        if (vibrator.hasVibrator()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) vibrator.vibrate(VibrationEffect.createOneShot(24, VibrationEffect.DEFAULT_AMPLITUDE))
+            else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(24)
+            }
+        }
+    } catch (_: Exception) { }
+}
+
 private fun hasInternetConnection(context: Context): Boolean {
     return try {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -162,27 +183,34 @@ private fun hasInternetConnection(context: Context): Boolean {
 // ✦ الاتصال بخدمة UnlimitedAI.Chat، مع ترميز السؤال ومعالجة أخطاء الشبكة والرد.
 private suspend fun askCloseAi(prompt: String): String = withContext(Dispatchers.IO) {
     val encoded = URLEncoder.encode(prompt, "UTF-8")
-    val connection = (URL("https://drink-tools.vercel.app/api/unlimited?text=$encoded")
-        .openConnection() as HttpURLConnection)
-    try {
-        connection.requestMethod = "GET"
-        connection.connectTimeout = 15000
-        connection.readTimeout = 45000
-        connection.setRequestProperty("Accept", "application/json")
-        connection.setRequestProperty("User-Agent", "CLOSE-AI-Android")
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) throw IllegalStateException("الخادم رجّع خطأ HTTP $code")
-        val json = JSONObject(body)
-        if (!json.optBoolean("status", false)) {
-            throw IllegalStateException(json.optString("message", "الخدمة لم تقبل الطلب حالياً."))
+    var lastError: Exception? = null
+    repeat(3) { attempt ->
+        val connection = (URL("https://drink-tools.vercel.app/api/unlimited?text=$encoded")
+            .openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 20000
+            connection.readTimeout = 60000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "CLOSE-AI-Android/1.0")
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("AI server HTTP $code: ${body.take(220)}")
+            val json = JSONObject(body)
+            val reply = json.optString("reply").ifBlank { json.optString("response") }.ifBlank { json.optString("message") }
+            if (!json.optBoolean("status", false) || reply.isBlank() || reply == "null") {
+                throw IllegalStateException(json.optString("error").ifBlank { json.optString("message", "The AI service returned an empty reply.") })
+            }
+            return@withContext reply
+        } catch (e: Exception) {
+            lastError = e
+            if (attempt < 2) delay(700L * (attempt + 1))
+        } finally {
+            connection.disconnect()
         }
-        json.optString("reply").takeIf { it.isNotBlank() && it != "null" }
-            ?: "وصل رد فارغ من خدمة الذكاء الاصطناعي."
-    } finally {
-        connection.disconnect()
     }
+    throw IllegalStateException("Unable to get an AI response after 3 attempts: ${lastError?.message ?: "network error"}")
 }
 
 @Composable
@@ -346,6 +374,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 onSend = {
                     val prompt = input.trim()
                     if (prompt.isNotEmpty() && !isLoading) {
+                        if (haptics) performCloseAiHaptic(context)
                         messages = messages + ChatMessage(prompt, true)
                         input = ""
                         isLoading = true
@@ -439,10 +468,14 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 }
             )
             MenuPage.HELP -> HelpPage(onSubmit = { suggestion ->
-                val old = prefs.getStringSet("suggestions", emptySet())?.toMutableSet() ?: mutableSetOf()
-                old.add(suggestion)
-                prefs.edit().putStringSet("suggestions", old).apply()
-                Toast.makeText(context, "تم حفظ اقتراحك على هذا الجهاز. شكراً ليك!", Toast.LENGTH_LONG).show()
+                scope.launch {
+                    try {
+                        CloseAiCloud.saveSuggestion(accessToken, suggestion)
+                        Toast.makeText(context, "Feedback sent successfully. Thank you!", Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Could not send feedback: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
             })
             MenuPage.ABOUT -> AboutPage()
         }

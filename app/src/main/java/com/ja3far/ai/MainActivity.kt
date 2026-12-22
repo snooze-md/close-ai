@@ -186,37 +186,8 @@ private fun hasInternetConnection(context: Context): Boolean {
 }
 
 // ✦ الاتصال بخدمة UnlimitedAI.Chat، مع ترميز السؤال ومعالجة أخطاء الشبكة والرد.
-private suspend fun askCloseAi(prompt: String): String = withContext(Dispatchers.IO) {
-    val encoded = URLEncoder.encode(prompt, "UTF-8")
-    var lastError: Exception? = null
-    repeat(3) { attempt ->
-        val connection = (URL("https://drink-tools.vercel.app/api/unlimited?text=$encoded")
-            .openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 20000
-            connection.readTimeout = 60000
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", "CLOSE-AI-Android/1.0")
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw IllegalStateException("AI server HTTP $code: ${body.take(220)}")
-            val json = JSONObject(body)
-            val reply = json.optString("reply").ifBlank { json.optString("response") }.ifBlank { json.optString("message") }
-            if (!json.optBoolean("status", false) || reply.isBlank() || reply == "null") {
-                throw IllegalStateException(json.optString("error").ifBlank { json.optString("message", "The AI service returned an empty reply.") })
-            }
-            return@withContext reply
-        } catch (e: Exception) {
-            lastError = e
-            if (attempt < 2) delay(700L * (attempt + 1))
-        } finally {
-            connection.disconnect()
-        }
-    }
-    throw IllegalStateException("Unable to get an AI response after 3 attempts: ${lastError?.message ?: "network error"}")
-}
+private suspend fun askCloseAi(token: String, prompt: String): String =
+    CloseAiCloud.chatCompletion(token, prompt)
 
 @Composable
 private fun LoadingSkeleton() {
@@ -395,7 +366,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "user", prompt) }
                             } catch (e: Exception) { Toast.makeText(context, "تعذر حفظ رسالتك سحابياً: " + e.message, Toast.LENGTH_LONG).show() }
                             val answer = try {
-                                askCloseAi(buildString {
+                                askCloseAi(accessToken, buildString {
                                     if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")
                                     if (responseStyle != "Balanced") append("Answer in a $responseStyle style. ")
                                     when (responseLanguage) {

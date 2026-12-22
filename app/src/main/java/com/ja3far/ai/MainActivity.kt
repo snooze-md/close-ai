@@ -201,6 +201,7 @@ fun CloseAiApp() {
     var responseStyle by remember { mutableStateOf(prefs.getString("response_style", "Balanced") ?: "Balanced") }
     var responseLanguage by remember { mutableStateOf(prefs.getString("response_language", "Auto") ?: "Auto") }
     val scope = rememberCoroutineScope()
+    var authenticated by remember { mutableStateOf(!prefs.getString("supabase_access_token", "").isNullOrBlank()) }
 
     LaunchedEffect(Unit) {
         if (hasInternetConnection(context)) delay(900)
@@ -209,6 +210,14 @@ fun CloseAiApp() {
 
     if (showStartup) {
         StartupScreen()
+        return
+    }
+    if (!authenticated) {
+        CloseAiLoginScreen { access, refresh ->
+            prefs.edit().putString("supabase_access_token", access)
+                .putString("supabase_refresh_token", refresh).apply()
+            authenticated = true
+        }
         return
     }
 

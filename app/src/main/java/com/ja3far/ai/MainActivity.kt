@@ -54,6 +54,11 @@ import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -415,6 +420,27 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                             isLoading = false
                         }
                     }
+                },
+                onRegenerate = {
+                    val prompt = messages.lastOrNull { it.fromUser }?.text.orEmpty()
+                    if (prompt.isNotBlank() && !isLoading) {
+                        isLoading = true
+                        scope.launch {
+                            val answer = try {
+                                askCloseAi(buildString {
+                                    append("You are CLOSE AI, a helpful AI assistant created by SNOOZE. ")
+                                    messages.takeLast(12).forEach { item ->
+                                        append(if (item.fromUser) "\\nUser: " else "\\nCLOSE AI: ")
+                                        append(item.text)
+                                    }
+                                })
+                            } catch (e: Exception) { "CLOSE AI error: ${e.message ?: "Please try again."}" }
+                            messages = messages + ChatMessage(answer, false)
+                            try { currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) } }
+                            catch (_: Exception) { }
+                            isLoading = false
+                        }
+                    }
                 }
             )
             MenuPage.CONVERSATIONS -> ConversationSearchPage(cloudConversations, searchText, { searchText = it },
@@ -503,6 +529,21 @@ private fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
     }
 }
 
+private fun markdownAnnotated(source: String): AnnotatedString = buildAnnotatedString {
+    val pattern = Regex("""(\\*\\*(.+?)\\*\\*|\\*(.+?)\\*|\\x60(.+?)\\x60)""")
+    var cursor = 0
+    pattern.findAll(source).forEach { match ->
+        append(source.substring(cursor, match.range.first))
+        when {
+            match.groupValues[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(match.groupValues[2]) }
+            match.groupValues[3].isNotEmpty() -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(match.groupValues[3]) }
+            else -> withStyle(SpanStyle(background = Soft, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)) { append(match.groupValues[4]) }
+        }
+        cursor = match.range.last + 1
+    }
+    append(source.substring(cursor))
+}
+
 @Composable
 private fun ChatContent(
     messages: List<ChatMessage>,
@@ -510,9 +551,11 @@ private fun ChatContent(
     isLoading: Boolean,
     enterToSend: Boolean,
     onInput: (String) -> Unit,
-    onSend: () -> Unit
+    onSend: () -> Unit,
+    onRegenerate: () -> Unit
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size, isLoading) {
         val last = messages.size + if (isLoading) 1 else 0
@@ -544,7 +587,19 @@ private fun ChatContent(
                         Surface(color = if (message.fromUser) Soft else CardBg, shape = RoundedCornerShape(17.dp),
                             modifier = Modifier.widthIn(max = 320.dp).border(1.dp,
                                 if (message.fromUser) Line else Color.Transparent, RoundedCornerShape(17.dp))) {
-                            Text(message.text, Modifier.padding(14.dp), color = MainText, fontSize = 14.sp, lineHeight = 21.sp)
+                            Text(markdownAnnotated(message.text), Modifier.padding(14.dp), color = MainText, fontSize = 14.sp, lineHeight = 21.sp)
+                        }
+                    }
+                    if (!message.fromUser) {
+                        Row(Modifier.padding(start = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { clipboard.setText(AnnotatedString(message.text)) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy response", tint = SubText, modifier = Modifier.size(16.dp))
+                            }
+                            if (message == messages.lastOrNull { !it.fromUser }) {
+                                IconButton(onClick = onRegenerate, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Regenerate response", tint = SubText, modifier = Modifier.size(16.dp))
+                                }
+                            }
                         }
                     }
                 }

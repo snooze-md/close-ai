@@ -74,6 +74,7 @@ private val Soft get() = if (closeAiDarkState.value) Color(0xFF222222) else Colo
 private val Line get() = if (closeAiDarkState.value) Color(0xFF333333) else Color(0xFFE9E9E9)
 private val Dark get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
 private val CardBg get() = if (closeAiDarkState.value) Color(0xFF1A1A1A) else Color.White
+private val OnDark get() = if (closeAiDarkState.value) Color(0xFF111111) else Color.White
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
 private enum class MenuPage { CHAT, CONVERSATIONS, LIBRARY, ACCOUNT, SETTINGS, PERSONALIZE, HELP, ABOUT }

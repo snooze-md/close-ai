@@ -117,13 +117,20 @@ object CloseAiServices {
     }
 
 
-    suspend fun voiceChat(prompt: String, voice: String = "khalid", lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
-        val query = listOf("prompt" to prompt, "voice" to voice, "lang" to lang, "speed" to speed)
+    suspend fun voiceChat(prompt: String, voice: String = "omar", lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
+        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally in the requested language.\\nUser: " + prompt
+        val query = listOf("prompt" to closeAiPrompt, "voice" to voice, "lang" to lang, "speed" to speed)
             .joinToString("&") { pair -> pair.first + "=" + URLEncoder.encode(pair.second, "UTF-8") }
         val json = JSONObject(getText(VOICE_URL + "?" + query, 90000))
         if (!json.optBoolean("success", false)) throw IllegalStateException(json.optString("message", json.optString("error", "Voice API failed")))
         val reply = json.optString("reply")
         val audio = json.optString("audio_url")
+        val actualVoice = json.optString("voice").ifBlank {
+            json.optString("voice_id").ifBlank { json.optString("voiceId") }
+        }
+        if (actualVoice.isNotBlank() && !actualVoice.equals(voice, ignoreCase = true)) {
+            throw IllegalStateException("Voice provider selected '$actualVoice' instead of '$voice'.")
+        }
         if (reply.isBlank() || audio.isBlank()) throw IllegalStateException("Voice API did not return both reply and audio.")
         NezukoVoiceResult(reply, audio)
     }

@@ -123,7 +123,7 @@ object CloseAiServices {
 
 
     suspend fun voiceChat(prompt: String, voice: String = "omar", lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
-        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally in the requested language.\\nUser: " + prompt
+        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally in the requested language.\nUser: " + prompt
         val query = listOf("prompt" to closeAiPrompt, "voice" to voice, "lang" to lang, "speed" to speed)
             .joinToString("&") { pair -> pair.first + "=" + URLEncoder.encode(pair.second, "UTF-8") }
         val json = JSONObject(getText(VOICE_URL + "?" + query, 90000))

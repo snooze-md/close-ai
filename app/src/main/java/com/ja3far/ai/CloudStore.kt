@@ -75,8 +75,8 @@ object CloseAiCloud {
         cloudRequest(token, "messages", "POST", body, "return=minimal")
     }
 
-    suspend fun savePreferences(token: String, name: String, style: String, language: String, enter: Boolean, history: Boolean, notifications: Boolean, haptics: Boolean) {
-        val body = JSONObject().put("display_name", name).put("response_style", style)
+    suspend fun savePreferences(token: String, userId: String, name: String, style: String, language: String, enter: Boolean, history: Boolean, notifications: Boolean, haptics: Boolean) {
+        val body = JSONObject().put("user_id", userId).put("display_name", name).put("response_style", style)
             .put("response_language", language).put("enter_to_send", enter)
             .put("save_history", history).put("notifications", notifications).put("haptics", haptics).toString()
         cloudRequest(token, "user_preferences", "POST", body, "resolution=merge-duplicates,return=minimal")

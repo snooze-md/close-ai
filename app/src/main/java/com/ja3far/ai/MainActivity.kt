@@ -8,6 +8,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.speech.RecognizerIntent
 import android.util.Base64
 import android.content.Intent
 import android.os.Bundle
@@ -258,6 +259,33 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var responseLanguage by remember { mutableStateOf(prefs.getString("response_language", "Auto") ?: "Auto") }
     val scope = rememberCoroutineScope()
     val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> selectedImage = uri }
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) input = listOf(input.trim(), spoken).filter { it.isNotBlank() }.joinToString(" ")
+        }
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to CLOSE AI")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            try { speechLauncher.launch(speechIntent) } catch (_: Exception) { Toast.makeText(context, "خدمة تحويل الصوت إلى كتابة غير متاحة على الجهاز.", Toast.LENGTH_LONG).show() }
+        } else Toast.makeText(context, "خاصك تسمح باستعمال الميكروفون.", Toast.LENGTH_LONG).show()
+    }
+    val startVoiceInput = {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to CLOSE AI")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            try { speechLauncher.launch(speechIntent) } catch (_: Exception) { Toast.makeText(context, "خدمة تحويل الصوت إلى كتابة غير متاحة على الجهاز.", Toast.LENGTH_LONG).show() }
+        } else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
         prefs.edit().putBoolean("notifications", granted).apply()
@@ -355,7 +383,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         when (page) {
             MenuPage.CHAT -> ChatContent(
                 messages = messages, input = input, isLoading = isLoading, enterToSend = enterToSend,
-                selectedImage = selectedImage, onPickImage = { imagePickerLauncher.launch("image/*") }, onClearImage = { selectedImage = null },
+                selectedImage = selectedImage, onPickImage = { imagePickerLauncher.launch("image/*") }, onVoiceInput = startVoiceInput, onClearImage = { selectedImage = null },
                 onInput = { input = it },
                 onSend = {
                     val prompt = input.trim()
@@ -368,14 +396,12 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         isLoading = true
                         scope.launch {
                             try {
+                                val imageBytes = imageUri?.let { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("تعذر قراءة الصورة المختارة.") }
+                                val imageBase64 = imageBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                                val imageMime = imageUri?.let { context.contentResolver.getType(it) } ?: "image/jpeg"
                                 if (currentConversationId == null) currentConversationId = CloseAiCloud.createConversation(accessToken, prompt.take(48).ifBlank { "New chat" }).id
-                                currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "user", prompt) }
-                            } catch (e: Exception) { Toast.makeText(context, "تعذر حفظ رسالتك سحابياً: " + e.message, Toast.LENGTH_LONG).show() }
-                            val imageBytes = imageUri?.let { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-                            val imageBase64 = imageBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
-                            val imageMime = imageUri?.let { context.contentResolver.getType(it) } ?: "image/jpeg"
-                            val answer = try {
-                                askCloseAi(accessToken, buildString {
+                                currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "user", prompt.ifBlank { "Image attached" }) }
+                                val answer = askCloseAi(accessToken, buildString {
                                     if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")
                                     if (responseStyle != "Balanced") append("Answer in a $responseStyle style. ")
                                     when (responseLanguage) {
@@ -383,21 +409,24 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                         "العربية" -> append("Reply in Arabic. ")
                                         "Darija" -> append("Reply in Moroccan Darija. ")
                                     }
-                                    append("You are CLOSE AI, a helpful AI assistant created by SNOOZE. ")
+                                    append("You are CLOSE AI, a helpful multilingual AI assistant. Detect the latest user's language and reply in that language unless a response language was explicitly selected. ")
                                     append("Use the conversation history below to stay consistent and answer the latest user request. ")
                                     messages.takeLast(12).forEach { item ->
-                                        append(if (item.fromUser) "\\nUser: " else "\\nCLOSE AI: ")
+                                        append(if (item.fromUser) "\nUser: " else "\nCLOSE AI: ")
                                         append(item.text)
                                     }
                                 }, imageBase64, imageMime)
+                                messages = messages + ChatMessage(answer, false)
+                                if (notifications) showCloseAiNotification(context, answer)
+                                currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) }
+                                cloudConversations = CloseAiCloud.conversations(accessToken)
                             } catch (e: Exception) {
-                                "حصلت مشكلة أثناء الاتصال بخدمة CLOSE AI: ${e.message ?: "تأكد من الإنترنت وحاول مرة أخرى."}"
+                                val error = "تعذر الحصول على رد من CLOSE AI: " + (e.message ?: "حاول مرة أخرى.")
+                                messages = messages + ChatMessage(error, false)
+                                Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                            } finally {
+                                isLoading = false
                             }
-                            messages = messages + ChatMessage(answer, false)
-                            if (notifications && !answer.startsWith("حصلت مشكلة أثناء الاتصال")) showCloseAiNotification(context, answer)
-                            try { currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) }; cloudConversations = CloseAiCloud.conversations(accessToken) }
-                            catch (_: Exception) { Toast.makeText(context, "الرد ظهر، لكن تعذر حفظه سحابياً.", Toast.LENGTH_LONG).show() }
-                            isLoading = false
                         }
                     }
                 },
@@ -532,6 +561,7 @@ private fun ChatContent(
     enterToSend: Boolean,
     selectedImage: Uri?,
     onPickImage: () -> Unit,
+    onVoiceInput: () -> Unit,
     onClearImage: () -> Unit,
     onInput: (String) -> Unit,
     onSend: () -> Unit,
@@ -611,6 +641,7 @@ private fun ChatContent(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onPickImage, enabled = !isLoading) { Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Attach image", tint = MainText) }
+                    IconButton(onClick = onVoiceInput, enabled = !isLoading) { Icon(Icons.Default.Mic, contentDescription = "Voice input", tint = MainText) }
                 TextField(
                     value = input, onValueChange = onInput, modifier = Modifier.weight(1f),
                     placeholder = { Text("Message CLOSE AI...", color = SubText, fontSize = 14.sp) },

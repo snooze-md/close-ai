@@ -576,7 +576,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 }
             )
             MenuPage.VOICE_CHAT -> VoiceChatPage(
-                reply = voiceReply, busy = voiceBusy, speaking = voiceSpeaking, error = voiceError,
+                reply = voiceReply, busy = voiceBusy, speaking = voiceSpeaking, listening = voiceMode, error = voiceError,
                 language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture
             )
             MenuPage.ACCOUNT -> AccountPage(
@@ -885,6 +885,7 @@ private fun VoiceChatPage(
     reply: String,
     busy: Boolean,
     speaking: Boolean,
+    listening: Boolean,
     error: String,
     language: String,
     onLanguage: (String) -> Unit,
@@ -896,7 +897,7 @@ private fun VoiceChatPage(
         animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "voicePulse"
     )
-    val active = busy || speaking
+    val active = busy || speaking || listening
     Column(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -910,9 +911,9 @@ private fun VoiceChatPage(
                 }
             }
             Spacer(Modifier.height(22.dp))
-            Text(when { busy -> "CLOSE AI IS THINKING"; speaking -> "CLOSE AI IS SPEAKING"; else -> "READY TO LISTEN" },
+            Text(when { busy -> "CLOSE AI IS THINKING"; speaking -> "CLOSE AI IS SPEAKING"; listening -> "LISTENING TO YOU"; else -> "READY TO LISTEN" },
                 color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-            Text(when { busy -> "Preparing your voice response..."; speaking -> "Listen to the answer"; else -> "Tap the microphone and start talking" },
+            Text(when { busy -> "Preparing your voice response..."; speaking -> "Listen to the answer"; listening -> "Speak naturally, CLOSE AI is listening"; else -> "Tap the microphone and start talking" },
                 color = SubText, fontSize = 12.sp)
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

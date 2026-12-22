@@ -8,6 +8,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.util.Base64
 import android.content.Intent
 import android.os.Bundle
 import android.os.Build
@@ -186,8 +187,8 @@ private fun hasInternetConnection(context: Context): Boolean {
 }
 
 // ✦ الاتصال بخدمة UnlimitedAI.Chat، مع ترميز السؤال ومعالجة أخطاء الشبكة والرد.
-private suspend fun askCloseAi(token: String, prompt: String): String =
-    CloseAiCloud.chatCompletion(token, prompt)
+private suspend fun askCloseAi(token: String, prompt: String, imageBase64: String? = null, mimeType: String = "image/jpeg"): String =
+    CloseAiCloud.chatCompletion(token, prompt, imageBase64, mimeType)
 
 @Composable
 private fun LoadingSkeleton() {
@@ -242,6 +243,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     val prefs = remember { context.getSharedPreferences("close_ai_preferences", Context.MODE_PRIVATE) }
     var showStartup by remember { mutableStateOf(true) }
     var input by remember { mutableStateOf("") }
+    var selectedImage by remember { mutableStateOf<Uri?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(MenuPage.CHAT) }
     var searchText by remember { mutableStateOf("") }
@@ -255,6 +257,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var responseStyle by remember { mutableStateOf(prefs.getString("response_style", "Balanced") ?: "Balanced") }
     var responseLanguage by remember { mutableStateOf(prefs.getString("response_language", "Auto") ?: "Auto") }
     val scope = rememberCoroutineScope()
+    val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> selectedImage = uri }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
         prefs.edit().putBoolean("notifications", granted).apply()
@@ -323,7 +326,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 )
             }
             Box(Modifier.size(42.dp).clip(CircleShape).border(1.dp, Line, CircleShape)
-                .clickable { page = MenuPage.CHAT; messages = emptyList(); input = ""; isLoading = false; showMenu = false }, Alignment.Center) {
+                .clickable { page = MenuPage.CHAT; messages = emptyList(); input = ""; selectedImage = null; isLoading = false; showMenu = false }, Alignment.Center) {
                 Icon(Icons.Default.Add, contentDescription = "New chat", tint = MainText)
             }
         }
@@ -336,7 +339,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 Column(Modifier.padding(vertical = 7.dp)) {
                     Text("CLOSE AI", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp))
-                    MenuRow(Icons.Default.Add, "New chat") { page = MenuPage.CHAT; messages = emptyList(); input = ""; showMenu = false }
+                    MenuRow(Icons.Default.Add, "New chat") { page = MenuPage.CHAT; messages = emptyList(); input = ""; selectedImage = null; showMenu = false }
                     MenuRow(Icons.Default.ChatBubbleOutline, "Conversations") { page = MenuPage.CONVERSATIONS; showMenu = false }
                     MenuRow(Icons.Default.BookmarkBorder, "Library") { page = MenuPage.LIBRARY; showMenu = false }
                     MenuRow(Icons.Default.AccountCircle, "Account") { page = MenuPage.ACCOUNT; showMenu = false }
@@ -352,19 +355,25 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         when (page) {
             MenuPage.CHAT -> ChatContent(
                 messages = messages, input = input, isLoading = isLoading, enterToSend = enterToSend,
+                selectedImage = selectedImage, onPickImage = { imagePickerLauncher.launch("image/*") }, onClearImage = { selectedImage = null },
                 onInput = { input = it },
                 onSend = {
                     val prompt = input.trim()
-                    if (prompt.isNotEmpty() && !isLoading) {
+                    val imageUri = selectedImage
+                    if ((prompt.isNotEmpty() || imageUri != null) && !isLoading) {
                         if (haptics) performCloseAiHaptic(context)
-                        messages = messages + ChatMessage(prompt, true)
+                        messages = messages + ChatMessage(prompt.ifBlank { "Image attached" }, true)
                         input = ""
+                        selectedImage = null
                         isLoading = true
                         scope.launch {
                             try {
                                 if (currentConversationId == null) currentConversationId = CloseAiCloud.createConversation(accessToken, prompt.take(48).ifBlank { "New chat" }).id
                                 currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "user", prompt) }
                             } catch (e: Exception) { Toast.makeText(context, "تعذر حفظ رسالتك سحابياً: " + e.message, Toast.LENGTH_LONG).show() }
+                            val imageBytes = imageUri?.let { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+                            val imageBase64 = imageBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                            val imageMime = imageUri?.let { context.contentResolver.getType(it) } ?: "image/jpeg"
                             val answer = try {
                                 askCloseAi(accessToken, buildString {
                                     if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")
@@ -380,7 +389,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                         append(if (item.fromUser) "\\nUser: " else "\\nCLOSE AI: ")
                                         append(item.text)
                                     }
-                                })
+                                }, imageBase64, imageMime)
                             } catch (e: Exception) {
                                 "حصلت مشكلة أثناء الاتصال بخدمة CLOSE AI: ${e.message ?: "تأكد من الإنترنت وحاول مرة أخرى."}"
                             }
@@ -521,6 +530,9 @@ private fun ChatContent(
     input: String,
     isLoading: Boolean,
     enterToSend: Boolean,
+    selectedImage: Uri?,
+    onPickImage: () -> Unit,
+    onClearImage: () -> Unit,
     onInput: (String) -> Unit,
     onSend: () -> Unit,
     onRegenerate: () -> Unit
@@ -588,7 +600,17 @@ private fun ChatContent(
 
         Surface(color = CardBg, shape = RoundedCornerShape(26.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFDCDCDC), RoundedCornerShape(26.dp))) {
-            Row(Modifier.padding(start = 16.dp, end = 7.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                if (selectedImage != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, bottom = 5.dp)) {
+                        AsyncImage(model = selectedImage, contentDescription = "Selected image", modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Image ready to send", color = SubText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        IconButton(onClick = onClearImage) { Icon(Icons.Default.Close, contentDescription = "Remove image", tint = SubText) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onPickImage, enabled = !isLoading) { Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Attach image", tint = MainText) }
                 TextField(
                     value = input, onValueChange = onInput, modifier = Modifier.weight(1f),
                     placeholder = { Text("Message CLOSE AI...", color = SubText, fontSize = 14.sp) },
@@ -609,6 +631,7 @@ private fun ChatContent(
                     }), Alignment.Center) {
                     if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                     else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
                 }
             }
         }

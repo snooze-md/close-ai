@@ -582,6 +582,19 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         finally { studioBusy = false }
                     }
                 },
+                onCreate = {
+                    if (studioPrompt.isNotBlank() && !studioBusy) scope.launch {
+                        studioBusy = true
+                        try {
+                            val created = CloseAiServices.createImage(studioPrompt, "default", studioRatio, 1)
+                            studioResult = created.imageUri
+                            studioExplanation = created.description.ifBlank { "Your image is ready." }
+                            Toast.makeText(context, "Image created successfully.", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, e.message ?: "Image generation failed", Toast.LENGTH_LONG).show()
+                        } finally { studioBusy = false }
+                    }
+                },
                 onEdit = {
                     val uri = studioImage
                     if (uri != null && studioPrompt.isNotBlank() && !studioBusy) scope.launch {
@@ -832,6 +845,7 @@ private fun ImageStudioPage(
     onRatio: (String) -> Unit,
     onPick: () -> Unit,
     onAnalyze: () -> Unit,
+    onCreate: () -> Unit,
     onEdit: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 20.dp)) {
@@ -876,6 +890,14 @@ private fun ImageStudioPage(
         OutlinedTextField(value = prompt, onValueChange = onPrompt, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Example: Make it cinematic, add a sunset and keep the person's face unchanged...") },
             minLines = 3, maxLines = 6)
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = onCreate, enabled = !busy && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Dark), shape = RoundedCornerShape(13.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(17.dp), color = OnDark, strokeWidth = 2.dp)
+            else Icon(Icons.Default.AutoAwesome, null, tint = OnDark)
+            Spacer(Modifier.width(8.dp))
+            Text("Generate new image from prompt", color = OnDark)
+        }
         Spacer(Modifier.height(14.dp))
         Text("IMAGE RATIO", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Spacer(Modifier.height(7.dp))

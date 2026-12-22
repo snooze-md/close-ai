@@ -283,6 +283,12 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         notifications = granted
         prefs.edit().putBoolean("notifications", granted).apply()
     }
+    LaunchedEffect(Unit) {
+        if (notifications && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     var authenticated by remember { mutableStateOf(!prefs.getString("supabase_access_token", "").isNullOrBlank()) }
     // ✦ JA3FAR DEVELOPER ✦ حالات المزامنة السحابية والجلسة والثيم.
     var accessToken by remember { mutableStateOf(prefs.getString("supabase_access_token", "") ?: "") }
@@ -348,7 +354,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
 
         AnimatedVisibility(showMenu) {
             Surface(
-                color = Color.White, shape = RoundedCornerShape(18.dp), shadowElevation = 5.dp,
+                color = CardBg, shape = RoundedCornerShape(18.dp), shadowElevation = 5.dp,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp).border(1.dp, Line, RoundedCornerShape(18.dp))
             ) {
                 Column(Modifier.padding(vertical = 7.dp)) {
@@ -392,7 +398,12 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                         "العربية" -> append("Reply in Arabic. ")
                                         "Darija" -> append("Reply in Moroccan Darija. ")
                                     }
-                                    append(prompt)
+                                    append("You are CLOSE AI, a helpful AI assistant created by SNOOZE. ")
+                                    append("Use the conversation history below to stay consistent and answer the latest user request. ")
+                                    messages.takeLast(12).forEach { item ->
+                                        append(if (item.fromUser) "\\nUser: " else "\\nCLOSE AI: ")
+                                        append(item.text)
+                                    }
                                 })
                             } catch (e: Exception) {
                                 "حصلت مشكلة أثناء الاتصال بخدمة CLOSE AI: ${e.message ?: "تأكد من الإنترنت وحاول مرة أخرى."}"
@@ -518,7 +529,7 @@ private fun ChatContent(
                 Text("اسأل CLOSE AI عن أي حاجة", color = SubText, fontSize = 13.sp)
                 Spacer(Modifier.height(25.dp))
                 listOf("شرح ليا موضوع بطريقة بسيطة", "ساعدني نكتب كود", "اقترح عليا أفكار جديدة").forEach { suggestion ->
-                    Surface(color = Color.White, shape = RoundedCornerShape(14.dp),
+                    Surface(color = CardBg, shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
                             .border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { onInput(suggestion) }) {
                         Text(suggestion, Modifier.padding(horizontal = 15.dp, vertical = 14.dp), color = MainText, fontSize = 13.sp)

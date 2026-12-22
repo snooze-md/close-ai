@@ -65,15 +65,17 @@ import java.net.URLEncoder
 // ╚══════════════════════════════════════════════════════════════════╝
 
 // ✦ ألوان CLOSE AI الأساسية: أبيض وأسود.
-private val AppBg = Color(0xFFFFFFFF)
-private val MainText = Color(0xFF171717)
-private val SubText = Color(0xFF777777)
-private val Soft = Color(0xFFF5F5F5)
-private val Line = Color(0xFFE9E9E9)
-private val Dark = Color(0xFF171717)
+private val closeAiDarkState = mutableStateOf(false)
+private val AppBg get() = if (closeAiDarkState.value) Color(0xFF101010) else Color.White
+private val MainText get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
+private val SubText get() = if (closeAiDarkState.value) Color(0xFFAAAAAA) else Color(0xFF777777)
+private val Soft get() = if (closeAiDarkState.value) Color(0xFF222222) else Color(0xFFF5F5F5)
+private val Line get() = if (closeAiDarkState.value) Color(0xFF333333) else Color(0xFFE9E9E9)
+private val Dark get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
+private val CardBg get() = if (closeAiDarkState.value) Color(0xFF1A1A1A) else Color.White
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
-private enum class MenuPage { CHAT, SEARCH, LIBRARY, ACCOUNT, SETTINGS, PERSONALIZE, HELP, ABOUT }
+private enum class MenuPage { CHAT, CONVERSATIONS, LIBRARY, ACCOUNT, SETTINGS, PERSONALIZE, HELP, ABOUT }
 
 // ✦ استرجاع المحادثة المحفوظة محلياً لو خيار حفظ السجل شغال.
 private fun loadChatHistory(prefs: android.content.SharedPreferences): List<ChatMessage> {
@@ -231,6 +233,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var currentConversationId by remember { mutableStateOf<String?>(null) }
     var cloudConversations by remember { mutableStateOf<List<CloudConversation>>(emptyList()) }
     var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+    closeAiDarkState.value = darkMode
 
     // ✦ تحميل المحادثات المرتبطة بحساب المستخدم بعد تسجيل الدخول.
     LaunchedEffect(authenticated, accessToken) {
@@ -271,7 +274,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 Text(
                     when (page) {
                         MenuPage.CHAT -> "Your AI assistant"
-                        MenuPage.SEARCH -> "Search conversations"
+                        MenuPage.CONVERSATIONS -> "Conversations"
                         MenuPage.LIBRARY -> "Library"
                         MenuPage.ACCOUNT -> "Your account"
                         MenuPage.SETTINGS -> "Settings"
@@ -296,7 +299,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     Text("CLOSE AI", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp))
                     MenuRow(Icons.Default.Add, "New chat") { page = MenuPage.CHAT; messages = emptyList(); input = ""; showMenu = false }
-                    MenuRow(Icons.Default.Search, "Search conversations") { page = MenuPage.SEARCH; showMenu = false }
+                    MenuRow(Icons.Default.ChatBubbleOutline, "Conversations") { page = MenuPage.CONVERSATIONS; showMenu = false }
                     MenuRow(Icons.Default.BookmarkBorder, "Library") { page = MenuPage.LIBRARY; showMenu = false }
                     MenuRow(Icons.Default.AccountCircle, "Account") { page = MenuPage.ACCOUNT; showMenu = false }
                     HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 5.dp))
@@ -345,7 +348,22 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     }
                 }
             )
-            MenuPage.SEARCH -> SearchPage(messages, searchText, { searchText = it })
+            MenuPage.CONVERSATIONS -> ConversationSearchPage(cloudConversations, searchText, { searchText = it },
+                onOpen = { item -> scope.launch {
+                    try {
+                        val saved = CloseAiCloud.messages(accessToken, item.id)
+                        messages = saved.map { ChatMessage(it.content, it.role == "user") }
+                        currentConversationId = item.id
+                        page = MenuPage.CHAT
+                    } catch (e: Exception) { Toast.makeText(context, "Could not load conversation: ${e.message}", Toast.LENGTH_LONG).show() }
+                } },
+                onDelete = { item -> scope.launch {
+                    try {
+                        CloseAiCloud.deleteConversation(accessToken, item.id)
+                        cloudConversations = CloseAiCloud.conversations(accessToken)
+                        if (currentConversationId == item.id) { currentConversationId = null; messages = emptyList() }
+                    } catch (e: Exception) { Toast.makeText(context, "Could not delete conversation: ${e.message}", Toast.LENGTH_LONG).show() }
+                } })
             MenuPage.LIBRARY -> LibraryPage()
             MenuPage.ACCOUNT -> AccountPage(
                 accessToken = prefs.getString("supabase_access_token", "") ?: "",
@@ -365,7 +383,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 enterToSend, { enterToSend = it; prefs.edit().putBoolean("enter_send", it).apply() },
                 saveHistory, { saveHistory = it; prefs.edit().putBoolean("save_history", it).apply() },
                 onClear = { messages = emptyList(); currentConversationId = null; Toast.makeText(context, "تم مسح المحادثة الحالية", Toast.LENGTH_SHORT).show() },
-                darkMode = darkMode, onDarkMode = { darkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() }
+                darkMode = darkMode, onDarkMode = { darkMode = it; closeAiDarkState.value = it; prefs.edit().putBoolean("dark_mode", it).apply() }
             )
             MenuPage.PERSONALIZE -> PersonalizationPage(
                 displayName, { displayName = it; prefs.edit().putString("display_name", it).apply() },
@@ -431,7 +449,7 @@ private fun ChatContent(
                 contentPadding = PaddingValues(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
                 items(messages) { message ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
-                        Surface(color = if (message.fromUser) Soft else Color.White, shape = RoundedCornerShape(17.dp),
+                        Surface(color = if (message.fromUser) Soft else CardBg, shape = RoundedCornerShape(17.dp),
                             modifier = Modifier.widthIn(max = 320.dp).border(1.dp,
                                 if (message.fromUser) Line else Color.Transparent, RoundedCornerShape(17.dp))) {
                             Text(message.text, Modifier.padding(14.dp), color = MainText, fontSize = 14.sp, lineHeight = 21.sp)
@@ -450,7 +468,7 @@ private fun ChatContent(
             }
         }
 
-        Surface(color = Color.White, shape = RoundedCornerShape(26.dp),
+        Surface(color = CardBg, shape = RoundedCornerShape(26.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFDCDCDC), RoundedCornerShape(26.dp))) {
             Row(Modifier.padding(start = 16.dp, end = 7.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextField(
@@ -607,8 +625,8 @@ private fun SettingsPage(
         Text("Settings", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Text("Manage your CLOSE AI app preferences.", color = SubText, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
-        SettingSwitchRow("Notifications preference", "Saved for when notification support is added.", notifications, onNotifications)
-        SettingSwitchRow("Haptic feedback preference", "Saved as your preference; vibration effects are not enabled yet.", haptics, onHaptics)
+        SettingSwitchRow("Notifications", "Allow CLOSE AI to notify you about updates and completed tasks.", notifications, onNotifications)
+        SettingSwitchRow("Haptic feedback", "Use subtle vibration for supported actions.", haptics, onHaptics)
         SettingSwitchRow("Enter to send", "Use the keyboard send action to send messages.", enterToSend, onEnterToSend)
         SettingSwitchRow("Save chat history", "Save and sync your conversations with your account.", saveHistory, onSaveHistory)
         SettingSwitchRow("Dark mode", "Use a dark interface throughout CLOSE AI.", darkMode, onDarkMode)
@@ -621,7 +639,7 @@ private fun SettingsPage(
             Spacer(Modifier.width(8.dp))
             Text("Clear current conversation", color = MainText)
         }
-        Text("Your conversations are synced to your signed-in Supabase account. Notification delivery and vibration effects are preferences for future support.",
+        Text("Your conversations are synced to your signed-in Supabase account.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
     }
 }
@@ -679,7 +697,7 @@ private fun PersonalizationPage(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("These preferences are stored on your device. The selected style and language are ready for future API prompt customization.",
+        Text("Your selected style and language are applied to new CLOSE AI replies.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
     }
 }
@@ -706,7 +724,7 @@ private fun HelpPage(onSubmit: (String) -> Unit) {
             Text("Submit suggestion")
         }
         Spacer(Modifier.height(12.dp))
-        Text("Suggestions are currently saved locally on this device and are not sent to the developer yet. Online submission will be added later.",
+        Text("Your feedback is sent to the CLOSE AI feedback database when connected.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
     }
 }

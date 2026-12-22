@@ -459,7 +459,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 }
                                 val history = buildList {
                                     add(JSONObject().put("role", "system").put("content", systemPrompt))
-                                    messages.takeLast(12).forEach { item ->
+                                    messages.dropLast(1).takeLast(12).forEach { item ->
                                         add(JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text))
                                     }
                                 }
@@ -486,7 +486,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         isLoading = true
                         scope.launch {
                             val answer = try {
-                                val history = messages.takeLast(12).map { item ->
+                                val history = messages.dropLast(1).takeLast(12).map { item ->
                                     JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text)
                                 }
                                 CloseAiServices.deepSeekChat(prompt, history)
@@ -1172,13 +1172,13 @@ private fun AboutPage() {
         AboutRow("Application", "CLOSE AI for Android")
         AboutRow("Version", "1.0 · Early access")
         AboutRow("Owner", "SNOOZE")
-        AboutRow("AI service", "UnlimitedAI.Chat API")
+        AboutRow("AI service", "DeepSeek V4.1 Flash + Nezuko Voice")
         AboutRow("Platform", "Android")
         AboutRow("Design", "Minimal black & white interface")
         Spacer(Modifier.height(18.dp))
         Text("ABOUT THIS APP", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Spacer(Modifier.height(7.dp))
-        Text("CLOSE AI is an independent AI chat application built to provide a simple space for asking questions, learning, brainstorming and getting help with everyday tasks. The Android app connects to the configured AI response service to generate replies.",
+        Text("CLOSE AI is an independent AI chat application built to provide a simple space for asking questions, learning, brainstorming and getting help with everyday tasks. The Android app uses DeepSeek for chat, Nezuko APIs for voice and image understanding, and NanoBanana for image editing.",
             color = MainText, fontSize = 13.sp, lineHeight = 20.sp)
         Spacer(Modifier.height(16.dp))
         Text("DEVELOPMENT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)

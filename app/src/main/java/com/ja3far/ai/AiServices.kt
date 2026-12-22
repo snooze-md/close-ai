@@ -34,7 +34,11 @@ object CloseAiServices {
     // ✦ ربط المحادثة السريعة بخدمة ChatGPT وإرجاع الرد فور وصوله من الـAPI.
     suspend fun deepSeekChat(prompt: String, history: List<JSONObject> = emptyList()): String = withContext(Dispatchers.IO) {
         val contextPrompt = buildString {
-            history.takeLast(12).forEach { item ->
+            history.filter { it.optString("role") == "system" }.forEach { item ->
+                val content = item.optString("content")
+                if (content.isNotBlank()) append("system: ").append(content.take(4000)).append("\\n")
+            }
+            history.filter { it.optString("role") != "system" }.takeLast(12).forEach { item ->
                 val role = item.optString("role", "user")
                 val content = item.optString("content")
                 if (content.isNotBlank()) append(role).append(": ").append(content.take(2500)).append("\\n")
@@ -213,14 +217,45 @@ object CloseAiServices {
             }
             throw IllegalStateException("Image API returned an unsupported response: " + direct.take(350))
         }
-        if (json.has("success") && !json.optBoolean("success", true)) {
-            throw IllegalStateException(json.optString("message", json.optString("error", "Image generation failed")))
+        if ((json.has("success") && !json.optBoolean("success", true)) ||
+            (json.has("status") && json.opt("status") == false)) {
+            throw IllegalStateException(
+                json.optString("message").ifBlank { json.optString("error").ifBlank { "Image generation failed." } }
+            )
         }
-        val image = findString(json, listOf("image_url", "imageUrl", "url", "image", "output", "result", "src"))
-            .takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("data:image/") }
-            ?: throw IllegalStateException("Image API did not return a usable image URL: " + raw.take(350))
-        val description = findString(json, listOf("description", "prompt", "message"))
+        val image = findImageUri(json)
+            ?: throw IllegalStateException(
+                "Image API returned no usable image URL. Response: " + raw.take(500)
+            )
+        val description = findString(json, listOf("description", "prompt", "message", "caption"))
         return EditedImage(image, description)
+    }
+
+    // ✦ استخراج الصورة من استجابات JSON المتداخلة سواء كانت Object أو Array.
+    private fun findImageUri(value: Any?): String? {
+        val acceptedKeys = listOf("image_url", "imageUrl", "url", "image", "src", "output", "result", "data")
+        if (value is JSONObject) {
+            acceptedKeys.forEach { key ->
+                val found = findImageUri(value.opt(key))
+                if (found != null) return found
+            }
+            val keys = value.keys()
+            while (keys.hasNext()) {
+                val found = findImageUri(value.opt(keys.next()))
+                if (found != null) return found
+            }
+        } else if (value is JSONArray) {
+            for (index in 0 until value.length()) {
+                val found = findImageUri(value.opt(index))
+                if (found != null) return found
+            }
+        } else if (value is String) {
+            val candidate = value.trim()
+            if (candidate.startsWith("https://") || candidate.startsWith("http://") || candidate.startsWith("data:image/")) {
+                return candidate
+            }
+        }
+        return null
     }
 
     private fun findString(json: JSONObject, keys: List<String>): String {

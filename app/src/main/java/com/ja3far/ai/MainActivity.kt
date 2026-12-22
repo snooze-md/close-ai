@@ -148,7 +148,7 @@ private fun showCloseAiNotification(context: Context, message: String) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         manager.createNotificationChannel(NotificationChannel(channelId, "CLOSE AI updates", NotificationManager.IMPORTANCE_DEFAULT))
     }
-    if (Build.VERSION.SDK_INT >= 33 && context.context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId) else Notification.Builder(context)
     val notification = builder.setSmallIcon(android.R.drawable.ic_dialog_info)
         .setContentTitle("CLOSE AI")

@@ -39,7 +39,8 @@ object CloseAiServices {
     }
 
     suspend fun imageToPrompt(bytes: ByteArray, mimeType: String, fileName: String): String = withContext(Dispatchers.IO) {
-        val raw = postMultipart(IMAGE_PROMPT_URL, listOf(MultipartPart("file", fileName, mimeType, bytes)))
+        val uploadName = if (fileName.contains(".")) fileName else fileName + "." + extensionFor(mimeType)
+        val raw = postMultipart(IMAGE_PROMPT_URL, listOf(MultipartPart("file", uploadName, mimeType, bytes)))
         val json = try { JSONObject(raw) } catch (_: Exception) { return@withContext raw.take(4000) }
         if (json.has("success") && !json.optBoolean("success", true)) throw IllegalStateException(json.optString("message", json.optString("error", "Image analysis failed")))
         findString(json, listOf("prompt", "description", "result", "text", "caption", "reply", "output")).ifBlank { raw.take(4000) }

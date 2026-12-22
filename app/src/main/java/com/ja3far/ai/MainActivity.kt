@@ -73,7 +73,7 @@ private val Line = Color(0xFFE9E9E9)
 private val Dark = Color(0xFF171717)
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
-private enum class MenuPage { CHAT, SEARCH, LIBRARY, SETTINGS, PERSONALIZE, HELP, ABOUT }
+private enum class MenuPage { CHAT, SEARCH, LIBRARY, ACCOUNT, SETTINGS, PERSONALIZE, HELP, ABOUT }
 
 // ✦ استرجاع المحادثة المحفوظة محلياً لو خيار حفظ السجل شغال.
 private fun loadChatHistory(prefs: android.content.SharedPreferences): List<ChatMessage> {
@@ -259,6 +259,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         MenuPage.CHAT -> "Your AI assistant"
                         MenuPage.SEARCH -> "Search conversations"
                         MenuPage.LIBRARY -> "Library"
+                        MenuPage.ACCOUNT -> "Your account"
                         MenuPage.SETTINGS -> "Settings"
                         MenuPage.PERSONALIZE -> "Personalization"
                         MenuPage.HELP -> "Help center"
@@ -283,6 +284,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     MenuRow(Icons.Default.Add, "New chat") { page = MenuPage.CHAT; messages = emptyList(); input = ""; showMenu = false }
                     MenuRow(Icons.Default.Search, "Search conversations") { page = MenuPage.SEARCH; showMenu = false }
                     MenuRow(Icons.Default.BookmarkBorder, "Library") { page = MenuPage.LIBRARY; showMenu = false }
+                    MenuRow(Icons.Default.AccountCircle, "Account") { page = MenuPage.ACCOUNT; showMenu = false }
                     HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 5.dp))
                     MenuRow(Icons.Default.Settings, "Settings") { page = MenuPage.SETTINGS; showMenu = false }
                     MenuRow(Icons.Default.Tune, "Personalization") { page = MenuPage.PERSONALIZE; showMenu = false }
@@ -325,6 +327,15 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             )
             MenuPage.SEARCH -> SearchPage(messages, searchText, { searchText = it })
             MenuPage.LIBRARY -> LibraryPage()
+            MenuPage.ACCOUNT -> AccountPage(
+                accessToken = prefs.getString("supabase_access_token", "") ?: "",
+                onSignOut = {
+                    prefs.edit().remove("supabase_access_token").remove("supabase_refresh_token").remove("supabase_pkce_verifier").apply()
+                    authenticated = false
+                    messages = emptyList()
+                    page = MenuPage.CHAT
+                }
+            )
             MenuPage.SETTINGS -> SettingsPage(
                 notifications, { notifications = it; prefs.edit().putBoolean("notifications", it).apply() },
                 haptics, { haptics = it; prefs.edit().putBoolean("haptics", it).apply() },
@@ -462,6 +473,48 @@ private fun SearchPage(messages: List<ChatMessage>, value: String, onValue: (Str
         } else Text("Search messages in your current conversation.", color = SubText, fontSize = 13.sp)
     }
 }
+
+@Composable
+private fun AccountPage(accessToken: String, onSignOut: () -> Unit) {
+    val context = LocalContext.current
+    val payload = remember(accessToken) {
+        try {
+            val part = accessToken.split(".").getOrNull(1) ?: ""
+            val decoded = android.util.Base64.decode(part, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+            JSONObject(String(decoded, Charsets.UTF_8))
+        } catch (_: Exception) { JSONObject() }
+    }
+    val email = payload.optString("email", "Signed-in account")
+    val userId = payload.optString("sub", "")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
+        Text("Your account", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Text("Manage your CLOSE AI session.", color = SubText, fontSize = 13.sp)
+        Spacer(Modifier.height(22.dp))
+        Surface(color = Soft, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                Icon(Icons.Default.AccountCircle, null, tint = MainText, modifier = Modifier.size(48.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(email, color = MainText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (userId.isNotBlank()) Text("ID: $userId", color = SubText, fontSize = 10.sp)
+                Text("Connected with Supabase Auth", color = SubText, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = onSignOut, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF171717)),
+            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Icon(Icons.Default.Logout, null)
+            Spacer(Modifier.width(9.dp))
+            Text("Sign out")
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Account deletion is not available in this app build yet. Contact support to request deletion so your account and associated data can be removed safely.",
+            color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
+    }
+}
+
+// ✦ JA3FAR DEVELOPER ✦
+// ⏤͟͟͞͞⸙ְ̻࠭🐤ᩙ 𝐉3𝐈𝐅𝐀𝐑 𑂘⃘۪〬🫐ᩙ⸙ְ̻࠭
+// https://whatsapp.com/channel/0029Vb7s0xvGJP8DmjzHGb2L
 
 @Composable
 private fun LibraryPage() {

@@ -266,6 +266,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var studioExplanation by remember { mutableStateOf("") }
     var studioResult by remember { mutableStateOf<String?>(null) }
     var studioBusy by remember { mutableStateOf(false) }
+    var studioError by remember { mutableStateOf("") }
+    var studioLastOperation by remember { mutableStateOf("create") }
     var studioRatio by remember { mutableStateOf("1:1") }
     var voiceMode by remember { mutableStateOf(false) }
     var voiceBusy by remember { mutableStateOf(false) }
@@ -292,6 +294,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         studioDescription = ""
         studioExplanation = ""
         studioResult = null
+        studioError = ""
     }
     var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var voiceRecordingFile by remember { mutableStateOf<File?>(null) }
@@ -606,6 +609,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     }
                 },
                 onCreate = {
+                    studioLastOperation = "create"
+                    studioError = ""
                     if (studioPrompt.isNotBlank() && !studioBusy) scope.launch {
                         studioBusy = true
                         try {
@@ -614,7 +619,32 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                             studioExplanation = created.description.ifBlank { "Your image is ready." }
                             Toast.makeText(context, "Image created successfully.", Toast.LENGTH_SHORT).show()
                         } catch (e: Exception) {
-                            Toast.makeText(context, e.message ?: "Image generation failed", Toast.LENGTH_LONG).show()
+                            studioError = e.message ?: "Image generation failed."
+                            Toast.makeText(context, studioError, Toast.LENGTH_LONG).show()
+                        } finally { studioBusy = false }
+                    }
+                },
+                error = studioError,
+                onRetry = {
+                    if (!studioBusy && studioPrompt.isNotBlank()) scope.launch {
+                        studioBusy = true
+                        studioError = ""
+                        try {
+                            if (studioLastOperation == "edit" && studioImage != null) {
+                                val sourceUri = studioImage!!
+                                val sourceBytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+                                    ?: throw IllegalStateException("Unable to read the selected source image.")
+                                val edited = CloseAiServices.editImage(context, sourceBytes,
+                                    context.contentResolver.getType(sourceUri) ?: "image/jpeg", studioPrompt, studioRatio)
+                                studioResult = edited.imageUri
+                                studioExplanation = edited.description.ifBlank { "Your edited image is ready." }
+                            } else {
+                                val created = CloseAiServices.createImage(studioPrompt, "default", studioRatio, 1)
+                                studioResult = created.imageUri
+                                studioExplanation = created.description.ifBlank { "Your image is ready." }
+                            }
+                        } catch (e: Exception) {
+                            studioError = e.message ?: "Image operation failed."
                         } finally { studioBusy = false }
                     }
                 },
@@ -634,6 +664,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     }
                 },
                 onEdit = {
+                    studioLastOperation = "edit"
+                    studioError = ""
                     val uri = studioImage
                     if (uri != null && studioPrompt.isNotBlank() && !studioBusy) scope.launch {
                         studioBusy = true
@@ -655,7 +687,10 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 edited.description.ifBlank { "Your edited image is ready. You can view it above." }
                             }
                             Toast.makeText(context, "Image edit completed.", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) { Toast.makeText(context, e.message ?: "Image editing failed", Toast.LENGTH_LONG).show() }
+                        } catch (e: Exception) {
+                            studioError = e.message ?: "Image editing failed."
+                            Toast.makeText(context, studioError, Toast.LENGTH_LONG).show()
+                        }
                         finally { studioBusy = false }
                     }
                 }
@@ -885,6 +920,8 @@ private fun ImageStudioPage(
     onAnalyze: () -> Unit,
     onCreate: () -> Unit,
     onEdit: () -> Unit,
+    error: String,
+    onRetry: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -954,6 +991,19 @@ private fun ImageStudioPage(
             else Icon(Icons.Default.AutoFixHigh, null, tint = OnDark)
             Spacer(Modifier.width(9.dp))
             Text("Generate edited image", color = OnDark, fontWeight = FontWeight.SemiBold)
+        }
+        if (error.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Surface(color = Color(0xFFFFEBEE), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(13.dp)) {
+                    Text(error, color = Color(0xFFB3261E), fontSize = 12.sp, lineHeight = 18.sp)
+                    TextButton(onClick = onRetry) {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Retry")
+                    }
+                }
+            }
         }
         if (result != null) {
             Spacer(Modifier.height(22.dp))

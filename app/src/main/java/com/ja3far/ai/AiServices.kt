@@ -21,6 +21,7 @@ import java.net.URLEncoder
 
 data class NezukoVoiceResult(val reply: String, val audioUrl: String)
 data class NezukoImageResult(val imageUri: String, val description: String)
+data class EditedImage(val imageUri: String, val description: String)
 
 object CloseAiServices {
     private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"
@@ -28,7 +29,6 @@ object CloseAiServices {
     private const val IMAGE_CREATE_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-Create-images"
     private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/ai-image-edit"
     private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
-    private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-edit"
     private const val VOICE_URL = "https://api.nezuko-wa.web.id/api/ai/voice-chat"
 
     // ✦ ربط المحادثة السريعة بخدمة ChatGPT وإرجاع الرد فور وصوله من الـAPI.
@@ -108,7 +108,7 @@ object CloseAiServices {
             MultipartPart("file", "close-ai-source." + extensionFor(mimeType), mimeType, bytes),
             MultipartPart("prompt", null, null, prompt.toByteArray(Charsets.UTF_8))
         )
-        val raw = postMultipart(IMAGE_EDIT_URL, parts, 120000)
+        val raw = postMultipart(IMAGE_EDIT_URL, parts)
         parseImageResult(raw)
     }
 
@@ -202,6 +202,25 @@ object CloseAiServices {
         output.write("\r\n".toByteArray(Charsets.UTF_8))
         output.write(bytes)
         output.write("\r\n".toByteArray(Charsets.UTF_8))
+    }
+
+    // ✦ استخراج رابط الصورة أو بياناتها من استجابة NanoBanana.
+    private fun parseImageResult(raw: String): EditedImage {
+        val json = try { JSONObject(raw) } catch (_: Exception) {
+            val direct = raw.trim()
+            if (direct.startsWith("http://") || direct.startsWith("https://") || direct.startsWith("data:image/")) {
+                return EditedImage(direct, "")
+            }
+            throw IllegalStateException("Image API returned an unsupported response: " + direct.take(350))
+        }
+        if (json.has("success") && !json.optBoolean("success", true)) {
+            throw IllegalStateException(json.optString("message", json.optString("error", "Image generation failed")))
+        }
+        val image = findString(json, listOf("image_url", "imageUrl", "url", "image", "output", "result", "src"))
+            .takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("data:image/") }
+            ?: throw IllegalStateException("Image API did not return a usable image URL: " + raw.take(350))
+        val description = findString(json, listOf("description", "prompt", "message"))
+        return EditedImage(image, description)
     }
 
     private fun findString(json: JSONObject, keys: List<String>): String {

@@ -3,6 +3,8 @@ package com.ja3far.ai
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
@@ -87,6 +89,27 @@ private fun loadChatHistory(prefs: android.content.SharedPreferences): List<Chat
 
 
 class MainActivity : ComponentActivity() {
+    private var oauthCallback by mutableStateOf<Uri?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthIntent(intent)
+    }
+
+    private fun handleOAuthIntent(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "closeai" && uri.host == "login-callback") oauthCallback = uri
+    }
+
+    private fun startOAuth(provider: String) {
+        val prefs = getSharedPreferences("close_ai_preferences", Context.MODE_PRIVATE)
+        val verifier = createCloseAiPkceVerifier()
+        prefs.edit().putString("supabase_pkce_verifier", verifier).apply()
+        val url = buildCloseAiOAuthUrl(provider, verifier)
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // ✦ شريط الحالة والتنقل أسود مع أيقونات بيضاء، والكيبورد يغيّر مساحة الشاشة بشكل صحيح.
@@ -95,7 +118,8 @@ class MainActivity : ComponentActivity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = 0
-        setContent { CloseAiApp() }
+        handleOAuthIntent(intent)
+        setContent { CloseAiApp(oauthCallback = oauthCallback, onOAuthCallbackConsumed = { oauthCallback = null }, onStartOAuth = ::startOAuth) }
     }
 }
 
@@ -183,7 +207,7 @@ private fun StartupScreen() {
 }
 
 @Composable
-fun CloseAiApp() {
+fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStartOAuth: (String) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("close_ai_preferences", Context.MODE_PRIVATE) }
     var showStartup by remember { mutableStateOf(true) }
@@ -213,11 +237,11 @@ fun CloseAiApp() {
         return
     }
     if (!authenticated) {
-        CloseAiLoginScreen { access, refresh ->
+        CloseAiLoginScreen(onAuthenticated = { access, refresh ->
             prefs.edit().putString("supabase_access_token", access)
                 .putString("supabase_refresh_token", refresh).apply()
             authenticated = true
-        }
+        }, onStartOAuth = onStartOAuth, oauthCallback = oauthCallback, onOAuthCallbackConsumed = onOAuthCallbackConsumed)
         return
     }
 

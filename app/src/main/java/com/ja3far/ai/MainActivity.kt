@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -388,7 +389,19 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             MenuPage.PERSONALIZE -> PersonalizationPage(
                 displayName, { displayName = it; prefs.edit().putString("display_name", it).apply() },
                 responseStyle, { responseStyle = it; prefs.edit().putString("response_style", it).apply() },
-                responseLanguage, { responseLanguage = it; prefs.edit().putString("response_language", it).apply() }
+                responseLanguage, { responseLanguage = it; prefs.edit().putString("response_language", it).apply() },
+                onSave = {
+                    val userId = try {
+                        val part = accessToken.split(".").getOrNull(1) ?: ""
+                        JSONObject(String(android.util.Base64.decode(part, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP), Charsets.UTF_8)).optString("sub")
+                    } catch (_: Exception) { "" }
+                    scope.launch {
+                        try {
+                            CloseAiCloud.savePreferences(accessToken, userId, displayName, responseStyle, responseLanguage, enterToSend, saveHistory, notifications, haptics)
+                            Toast.makeText(context, "Personalization saved to your account.", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) { Toast.makeText(context, "Could not sync preferences: ${e.message}", Toast.LENGTH_LONG).show() }
+                    }
+                }
             )
             MenuPage.HELP -> HelpPage(onSubmit = { suggestion ->
                 val old = prefs.getStringSet("suggestions", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -567,17 +580,40 @@ private fun AccountPage(accessToken: String, onSignOut: () -> Unit) {
     }
     val email = payload.optString("email", "Signed-in account")
     val userId = payload.optString("sub", "")
+    val metadata = payload.optJSONObject("user_metadata") ?: JSONObject()
+    val displayName = metadata.optString("full_name").ifBlank { metadata.optString("name") }
+        .ifBlank { metadata.optString("user_name") }.ifBlank { email.substringBefore("@") }
+    val avatarUrl = metadata.optString("avatar_url").ifBlank { metadata.optString("picture") }
+    val provider = payload.optJSONObject("app_metadata")?.optString("provider", "OAuth") ?: "OAuth"
+    val initials = displayName.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
         Text("Your account", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Text("Manage your CLOSE AI session.", color = SubText, fontSize = 13.sp)
         Spacer(Modifier.height(22.dp))
         Surface(color = Soft, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
-                Icon(Icons.Default.AccountCircle, null, tint = MainText, modifier = Modifier.size(48.dp))
-                Spacer(Modifier.height(12.dp))
-                Text(email, color = MainText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                if (userId.isNotBlank()) Text("ID: $userId", color = SubText, fontSize = 10.sp)
-                Text("Connected with Supabase Auth", color = SubText, fontSize = 12.sp)
+                if (avatarUrl.isNotBlank()) {
+                    AsyncImage(model = avatarUrl, contentDescription = "Profile photo", modifier = Modifier.size(78.dp).clip(CircleShape))
+                } else {
+                    Box(Modifier.size(78.dp).clip(CircleShape).background(Soft), Alignment.Center) {
+                        Text(initials.ifBlank { "U" }, color = MainText, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(13.dp))
+                Text(displayName, color = MainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(email, color = SubText, fontSize = 13.sp)
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sign-in provider", color = SubText, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text(provider.replaceFirstChar { it.uppercase() }, color = MainText, fontSize = 11.sp)
+                }
+                HorizontalDivider(color = Line)
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Account ID", color = SubText, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text(userId.ifBlank { "Unavailable" }, color = MainText, fontSize = 10.sp, maxLines = 1)
+                }
+                HorizontalDivider(color = Line)
+                Text("Connected account", color = SubText, fontSize = 11.sp)
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -659,7 +695,8 @@ private fun SettingSwitchRow(title: String, detail: String, checked: Boolean, on
 private fun PersonalizationPage(
     name: String, onName: (String) -> Unit,
     style: String, onStyle: (String) -> Unit,
-    language: String, onLanguage: (String) -> Unit
+    language: String, onLanguage: (String) -> Unit,
+    onSave: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
         Text("Personalization", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
@@ -699,6 +736,13 @@ private fun PersonalizationPage(
         Spacer(Modifier.height(8.dp))
         Text("Your selected style and language are applied to new CLOSE AI replies.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = onSave, modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Dark), shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Default.Save, contentDescription = null, tint = OnDark)
+            Spacer(Modifier.width(8.dp))
+            Text("Save personalization", color = OnDark, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

@@ -23,19 +23,46 @@ data class NezukoVoiceResult(val reply: String, val audioUrl: String)
 data class NezukoImageResult(val imageUri: String, val description: String)
 
 object CloseAiServices {
-    private const val DEEPSEEK_URL = "https://api.nezuko-wa.web.id/api/ai/deepseek-chat"
+    private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"
+    private const val VOICE_TO_TEXT_URL = "https://api.nezuko-wa.web.id/api/tools/voice-to-text"
     private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
     private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-edit"
     private const val VOICE_URL = "https://api.nezuko-wa.web.id/api/ai/voice-chat"
 
+    // ✦ ربط المحادثة السريعة بخدمة ChatGPT وإرجاع الرد فور وصوله من الـAPI.
     suspend fun deepSeekChat(prompt: String, history: List<JSONObject> = emptyList()): String = withContext(Dispatchers.IO) {
-        val messages = JSONArray()
-        history.takeLast(12).forEach { messages.put(it) }
-        messages.put(JSONObject().put("role", "user").put("content", prompt))
-        val raw = postJson(DEEPSEEK_URL, JSONObject().put("messages", messages).put("temperature", 0.7).put("max_tokens", 3000).toString())
-        val json = JSONObject(raw)
-        if (!json.optBoolean("success", false)) throw IllegalStateException(json.optString("error", "DeepSeek API request failed"))
-        json.optString("reply").takeIf { it.isNotBlank() } ?: throw IllegalStateException("DeepSeek returned an empty reply.")
+        val query = "prompt=" + URLEncoder.encode(prompt, "UTF-8") + "&model=chatgpt"
+        val raw = getText(FAST_CHAT_URL + "?" + query, 90000)
+        val json = try { JSONObject(raw) } catch (_: Exception) {
+            return@withContext raw.trim().takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("ChatGPT API returned an empty response.")
+        }
+        if (json.has("success") && !json.optBoolean("success", true)) {
+            throw IllegalStateException(json.optString("message", json.optString("error", "ChatGPT API request failed")))
+        }
+        findString(json, listOf("reply", "response", "answer", "result", "text", "content", "message"))
+            .takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("ChatGPT API returned no text: " + raw.take(400))
+    }
+
+    // ✦ تحويل التسجيل الصوتي إلى نص عبر Nezuko Voice-to-Text.
+    suspend fun voiceToText(bytes: ByteArray, mimeType: String, fileName: String, language: String): String = withContext(Dispatchers.IO) {
+        val uploadName = if (fileName.contains(".")) fileName else fileName + "." + extensionFor(mimeType)
+        val parts = mutableListOf(MultipartPart("file", uploadName, mimeType, bytes))
+        if (language.isNotBlank() && language != "auto") {
+            parts.add(MultipartPart("language", null, null, language.toByteArray(Charsets.UTF_8)))
+        }
+        val raw = postMultipart(VOICE_TO_TEXT_URL, parts)
+        val json = try { JSONObject(raw) } catch (_: Exception) {
+            return@withContext raw.trim().takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Voice-to-text returned an empty response.")
+        }
+        if (json.has("success") && !json.optBoolean("success", true)) {
+            throw IllegalStateException(json.optString("message", json.optString("error", "Voice transcription failed")))
+        }
+        findString(json, listOf("text", "transcript", "transcription", "result", "reply"))
+            .takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Voice API returned no transcript: " + raw.take(400))
     }
 
     suspend fun imageToPrompt(bytes: ByteArray, mimeType: String, fileName: String): String = withContext(Dispatchers.IO) {

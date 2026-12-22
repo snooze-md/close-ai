@@ -45,6 +45,15 @@ object CloseAiServices {
         findString(json, listOf("prompt", "description", "result", "text", "caption", "reply", "output")).ifBlank { raw.take(4000) }
     }
 
+    suspend fun imageToPromptFromUrl(imageUrl: String): String = withContext(Dispatchers.IO) {
+        val raw = postMultipart(IMAGE_PROMPT_URL, listOf(
+            MultipartPart("url", null, null, imageUrl.toByteArray(Charsets.UTF_8))
+        ))
+        val json = try { JSONObject(raw) } catch (_: Exception) { return@withContext raw.take(4000) }
+        if (json.has("success") && !json.optBoolean("success", true)) throw IllegalStateException(json.optString("message", json.optString("error", "Image analysis failed")))
+        findString(json, listOf("prompt", "description", "result", "text", "caption", "reply", "output")).ifBlank { raw.take(4000) }
+    }
+
     suspend fun editImage(context: Context, bytes: ByteArray, mimeType: String, prompt: String, ratio: String): NezukoImageResult = withContext(Dispatchers.IO) {
         val connection = (URL(IMAGE_EDIT_URL).openConnection() as HttpURLConnection)
         val boundary = "----CloseAi" + System.currentTimeMillis()

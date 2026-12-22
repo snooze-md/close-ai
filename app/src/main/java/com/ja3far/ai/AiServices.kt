@@ -31,7 +31,15 @@ object CloseAiServices {
 
     // ✦ ربط المحادثة السريعة بخدمة ChatGPT وإرجاع الرد فور وصوله من الـAPI.
     suspend fun deepSeekChat(prompt: String, history: List<JSONObject> = emptyList()): String = withContext(Dispatchers.IO) {
-        val query = "prompt=" + URLEncoder.encode(prompt, "UTF-8") + "&model=chatgpt"
+        val contextPrompt = buildString {
+            history.takeLast(12).forEach { item ->
+                val role = item.optString("role", "user")
+                val content = item.optString("content")
+                if (content.isNotBlank()) append(role).append(": ").append(content.take(2500)).append("\\n")
+            }
+            append("user: ").append(prompt)
+        }.takeLast(18000)
+        val query = "prompt=" + URLEncoder.encode(contextPrompt, "UTF-8") + "&model=chatgpt"
         val raw = getText(FAST_CHAT_URL + "?" + query, 90000)
         val json = try { JSONObject(raw) } catch (_: Exception) {
             return@withContext raw.trim().takeIf { it.isNotBlank() }

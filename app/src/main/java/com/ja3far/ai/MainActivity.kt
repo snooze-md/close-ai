@@ -1,14 +1,21 @@
 package com.ja3far.ai
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -127,6 +134,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun showCloseAiNotification(context: Context, message: String) {
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val channelId = "close_ai_updates"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        manager.createNotificationChannel(NotificationChannel(channelId, "CLOSE AI updates", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId) else Notification.Builder(context)
+    val notification = builder.setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setContentTitle("CLOSE AI")
+        .setContentText(message.take(120))
+        .setAutoCancel(true).build()
+    manager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
+}
+
 private fun hasInternetConnection(context: Context): Boolean {
     return try {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -229,6 +251,10 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var responseStyle by remember { mutableStateOf(prefs.getString("response_style", "Balanced") ?: "Balanced") }
     var responseLanguage by remember { mutableStateOf(prefs.getString("response_language", "Auto") ?: "Auto") }
     val scope = rememberCoroutineScope()
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifications = granted
+        prefs.edit().putBoolean("notifications", granted).apply()
+    }
     var authenticated by remember { mutableStateOf(!prefs.getString("supabase_access_token", "").isNullOrBlank()) }
     // ✦ JA3FAR DEVELOPER ✦ حالات المزامنة السحابية والجلسة والثيم.
     var accessToken by remember { mutableStateOf(prefs.getString("supabase_access_token", "") ?: "") }
@@ -343,6 +369,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 "حصلت مشكلة أثناء الاتصال بخدمة CLOSE AI: ${e.message ?: "تأكد من الإنترنت وحاول مرة أخرى."}"
                             }
                             messages = messages + ChatMessage(answer, false)
+                            if (notifications && !answer.startsWith("حصلت مشكلة أثناء الاتصال")) showCloseAiNotification(context, answer)
                             try { currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) }; cloudConversations = CloseAiCloud.conversations(accessToken) }
                             catch (_: Exception) { Toast.makeText(context, "الرد ظهر، لكن تعذر حفظه سحابياً.", Toast.LENGTH_LONG).show() }
                             isLoading = false
@@ -380,7 +407,14 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 }
             )
             MenuPage.SETTINGS -> SettingsPage(
-                notifications, { notifications = it; prefs.edit().putBoolean("notifications", it).apply() },
+                notifications, { enabled ->
+                    if (enabled && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        notifications = enabled
+                        prefs.edit().putBoolean("notifications", enabled).apply()
+                    }
+                },
                 haptics, { haptics = it; prefs.edit().putBoolean("haptics", it).apply() },
                 enterToSend, { enterToSend = it; prefs.edit().putBoolean("enter_send", it).apply() },
                 saveHistory, { saveHistory = it; prefs.edit().putBoolean("save_history", it).apply() },

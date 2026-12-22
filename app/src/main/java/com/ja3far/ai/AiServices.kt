@@ -29,6 +29,8 @@ data class NezukoImageResult(val imageUri: String, val description: String)
 data class EditedImage(val imageUri: String, val description: String)
 
 object CloseAiServices {
+    @Volatile private var activePlayer: MediaPlayer? = null
+
     private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"
     private const val VOICE_TO_TEXT_URL = "https://api.nezuko-wa.web.id/api/tools/voice-to-text"
     private const val IMAGE_CREATE_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-Create-images"
@@ -142,15 +144,25 @@ object CloseAiServices {
 
     suspend fun playAudio(url: String) = withContext(Dispatchers.IO) {
         val player = MediaPlayer()
+        activePlayer = player
         try {
             player.setDataSource(url)
             player.prepare()
             player.start()
-            while (player.isPlaying) Thread.sleep(180)
+            while (player.isPlaying && activePlayer === player) Thread.sleep(180)
         } finally {
+            if (activePlayer === player) activePlayer = null
             try { player.stop() } catch (_: Exception) { }
-            player.release()
+            try { player.release() } catch (_: Exception) { }
         }
+    }
+
+    // ✦ إيقاف تشغيل الرد الصوتي الحالي عند ضغط المستخدم على زر Stop.
+    fun stopAudio() {
+        val player = activePlayer ?: return
+        activePlayer = null
+        try { player.stop() } catch (_: Exception) { }
+        try { player.release() } catch (_: Exception) { }
     }
 
     private fun postJson(url: String, body: String): String {

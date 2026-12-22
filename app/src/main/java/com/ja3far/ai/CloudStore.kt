@@ -39,6 +39,32 @@ data class CloudConversation(val id: String, val title: String, val updatedAt: S
 data class CloudChatMessage(val id: String, val role: String, val content: String, val createdAt: String)
 
 object CloseAiCloud {
+    suspend fun chatCompletion(token: String, prompt: String): String = withContext(Dispatchers.IO) {
+        val connection = (URL("$CloseAiProjectUrl/functions/v1/close-ai-chat").openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 20000
+            connection.readTimeout = 90000
+            connection.setRequestProperty("apikey", CloseAiPublicKey)
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
+            connection.doOutput = true
+            val messages = JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
+            val body = JSONObject().put("messages", messages).toString()
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("AI server HTTP $code: ${raw.take(300)}")
+            val json = JSONObject(raw)
+            val choices = json.optJSONArray("choices")
+            val content = choices?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+            if (content.isBlank()) throw IllegalStateException(json.optString("error", "AI returned an empty response"))
+            content
+        } finally { connection.disconnect() }
+    }
+
     suspend fun conversations(token: String): List<CloudConversation> {
         val json = JSONArray(cloudRequest(token, "conversations?select=id,title,updated_at&order=updated_at.desc"))
         return List(json.length()) { i ->

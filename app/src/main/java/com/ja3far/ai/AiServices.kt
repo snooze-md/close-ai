@@ -40,9 +40,9 @@ object CloseAiServices {
 
     suspend fun imageToPrompt(bytes: ByteArray, mimeType: String, fileName: String): String = withContext(Dispatchers.IO) {
         val raw = postMultipart(IMAGE_PROMPT_URL, listOf(MultipartPart("file", fileName, mimeType, bytes)))
-        val json = JSONObject(raw)
+        val json = try { JSONObject(raw) } catch (_: Exception) { return@withContext raw.take(4000) }
         if (json.has("success") && !json.optBoolean("success", true)) throw IllegalStateException(json.optString("message", json.optString("error", "Image analysis failed")))
-        findString(json, listOf("prompt", "description", "result", "text", "caption")).ifBlank { raw.take(4000) }
+        findString(json, listOf("prompt", "description", "result", "text", "caption", "reply", "output")).ifBlank { raw.take(4000) }
     }
 
     suspend fun editImage(context: Context, bytes: ByteArray, mimeType: String, prompt: String, ratio: String): NezukoImageResult = withContext(Dispatchers.IO) {
@@ -79,7 +79,7 @@ object CloseAiServices {
         val raw = String(rawBytes, Charsets.UTF_8)
         val json = try { JSONObject(raw) } catch (_: Exception) { throw IllegalStateException("Unexpected image-edit response: " + raw.take(400)) }
         if (json.has("success") && !json.optBoolean("success", true)) throw IllegalStateException(json.optString("message", json.optString("error", "Image edit failed")))
-        val imageValue = findString(json, listOf("image_url", "imageUrl", "url", "result_url", "output_url", "image", "result", "base64"))
+        val imageValue = findString(json, listOf("image_url", "imageUrl", "url", "result_url", "output_url", "image", "result", "base64", "image_base64"))
         if (imageValue.isBlank()) throw IllegalStateException("NanoBanana response did not include an image URL or image data: " + raw.take(500))
         val imageUri = if (imageValue.startsWith("data:image/")) {
             val encoded = imageValue.substringAfter("base64,", "")

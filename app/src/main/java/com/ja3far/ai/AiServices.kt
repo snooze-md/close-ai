@@ -130,7 +130,7 @@ object CloseAiServices {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) throw IllegalStateException("API HTTP $code: " + raw.take(500))
-            raw
+            return raw
         } finally { connection.disconnect() }
     }
 
@@ -145,7 +145,7 @@ object CloseAiServices {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) throw IllegalStateException("API HTTP $code: " + raw.take(500))
-            raw
+            return raw
         } finally { connection.disconnect() }
     }
 

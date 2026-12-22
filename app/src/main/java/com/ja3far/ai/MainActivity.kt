@@ -757,6 +757,152 @@ private fun ChatContent(
 
 
 @Composable
+private fun ImageStudioPage(
+    image: Uri?,
+    description: String,
+    prompt: String,
+    onPrompt: (String) -> Unit,
+    result: String?,
+    busy: Boolean,
+    ratio: String,
+    onRatio: (String) -> Unit,
+    onPick: () -> Unit,
+    onAnalyze: () -> Unit,
+    onEdit: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 20.dp)) {
+        Text("Image Studio", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Text("Describe, transform and create with your images.", color = SubText, fontSize = 13.sp)
+        Spacer(Modifier.height(18.dp))
+        Surface(color = Soft, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 190.dp)) {
+            if (image != null) AsyncImage(model = image, contentDescription = "Selected source image", modifier = Modifier.fillMaxWidth().heightIn(min = 190.dp, max = 330.dp))
+            else Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.AddPhotoAlternate, null, tint = SubText, modifier = Modifier.size(44.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("Choose an image to start", color = MainText, fontSize = 14.sp)
+                Text("JPG, PNG or WebP", color = SubText, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+            Icon(Icons.Default.PhotoLibrary, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Choose image")
+        }
+        if (image != null) {
+            Spacer(Modifier.height(14.dp))
+            Button(onClick = onAnalyze, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Dark), shape = RoundedCornerShape(13.dp)) {
+                if (busy) CircularProgressIndicator(Modifier.size(17.dp), color = OnDark, strokeWidth = 2.dp)
+                else Icon(Icons.Default.AutoAwesome, null, tint = OnDark)
+                Spacer(Modifier.width(8.dp))
+                Text("Analyze image and create description", color = OnDark)
+            }
+        }
+        if (description.isNotBlank()) {
+            Spacer(Modifier.height(14.dp))
+            Text("IMAGE DESCRIPTION", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Surface(color = Soft, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth().padding(top = 7.dp)) {
+                Text(description, color = MainText, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(13.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("WHAT SHOULD CHANGE?", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(7.dp))
+        OutlinedTextField(value = prompt, onValueChange = onPrompt, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Example: Make it cinematic, add a sunset and keep the person's face unchanged...") },
+            minLines = 3, maxLines = 6)
+        Spacer(Modifier.height(14.dp))
+        Text("IMAGE RATIO", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(7.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf("1:1", "16:9", "9:16", "4:3", "3:4").forEach { item ->
+                FilterChip(selected = ratio == item, onClick = { onRatio(item) }, label = { Text(item, fontSize = 11.sp) })
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = onEdit, enabled = image != null && prompt.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Dark),
+            shape = RoundedCornerShape(14.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = OnDark, strokeWidth = 2.dp)
+            else Icon(Icons.Default.AutoFixHigh, null, tint = OnDark)
+            Spacer(Modifier.width(9.dp))
+            Text("Generate edited image", color = OnDark, fontWeight = FontWeight.SemiBold)
+        }
+        if (result != null) {
+            Spacer(Modifier.height(22.dp))
+            Text("YOUR RESULT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(8.dp))
+            AsyncImage(model = result, contentDescription = "AI edited image", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("✦ JA3FAR DEVELOPER ✦", color = SubText, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun VoiceChatPage(
+    reply: String,
+    busy: Boolean,
+    speaking: Boolean,
+    error: String,
+    language: String,
+    onLanguage: (String) -> Unit,
+    onSpeak: () -> Unit
+) {
+    val transition = rememberInfiniteTransition(label = "voiceOrb")
+    val pulse by transition.animateFloat(
+        initialValue = 0.94f, targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "voicePulse"
+    )
+    val active = busy || speaking
+    Column(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Voice Chat", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+            Text("Talk naturally with CLOSE AI", color = SubText, fontSize = 13.sp)
+            Spacer(Modifier.height(35.dp))
+            Box(Modifier.size(if (active) 190.dp * pulse else 178.dp).clip(CircleShape)
+                .background(Soft).border(1.dp, Line, CircleShape), Alignment.Center) {
+                Box(Modifier.size(if (active) 146.dp * pulse else 136.dp).clip(CircleShape).background(Dark), Alignment.Center) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = "Voice chat", tint = OnDark, modifier = Modifier.size(58.dp))
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(when { busy -> "CLOSE AI IS THINKING"; speaking -> "CLOSE AI IS SPEAKING"; else -> "READY TO LISTEN" },
+                color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+            Text(when { busy -> "Preparing your voice response..."; speaking -> "Listen to the answer"; else -> "Tap the microphone and start talking" },
+                color = SubText, fontSize = 12.sp)
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (reply.isNotBlank()) {
+                Surface(color = Soft, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    Text(reply, color = MainText, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(14.dp))
+                }
+            }
+            if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                Text("Language", color = SubText, fontSize = 12.sp)
+                Spacer(Modifier.width(9.dp))
+                listOf("ar", "en", "fr", "es").forEach { code ->
+                    FilterChip(selected = language == code, onClick = { onLanguage(code) }, label = { Text(code.uppercase()) })
+                    Spacer(Modifier.width(4.dp))
+                }
+            }
+            Spacer(Modifier.height(13.dp))
+            Box(Modifier.size(66.dp).clip(CircleShape).background(Dark)
+                .clickable(enabled = !active, onClick = onSpeak), Alignment.Center) {
+                if (busy) CircularProgressIndicator(Modifier.size(25.dp), color = OnDark, strokeWidth = 2.dp)
+                else Icon(Icons.Default.Mic, contentDescription = "Start voice chat", tint = OnDark, modifier = Modifier.size(29.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(if (active) "Please wait..." else "Tap to speak", color = SubText, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
 private fun ConversationSearchPage(
     conversations: List<CloudConversation>,
     value: String,

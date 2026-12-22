@@ -39,7 +39,7 @@ data class CloudConversation(val id: String, val title: String, val updatedAt: S
 data class CloudChatMessage(val id: String, val role: String, val content: String, val createdAt: String)
 
 object CloseAiCloud {
-    suspend fun chatCompletion(token: String, prompt: String): String = withContext(Dispatchers.IO) {
+    suspend fun chatCompletion(token: String, prompt: String, imageBase64: String? = null, mimeType: String = "image/jpeg"): String = withContext(Dispatchers.IO) {
         val connection = (URL("$CloseAiProjectUrl/functions/v1/close-ai-chat").openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
@@ -50,8 +50,18 @@ object CloseAiCloud {
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Accept", "application/json")
             connection.doOutput = true
-            val messages = JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
-            val body = JSONObject().put("messages", messages).toString()
+            val request = JSONObject().put("messages", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                if (imageBase64.isNullOrBlank()) {
+                    put("content", prompt)
+                } else {
+                    put("content", JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", prompt.ifBlank { "Please describe this image." }))
+                        .put(JSONObject().put("type", "image_url").put("image_url",
+                            JSONObject().put("url", "data:$mimeType;base64,$imageBase64"))))
+                }
+            }))
+            val body = request.toString()
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream

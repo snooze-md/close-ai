@@ -305,6 +305,10 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         input = ""
                         isLoading = true
                         scope.launch {
+                            try {
+                                if (currentConversationId == null) currentConversationId = CloseAiCloud.createConversation(accessToken, prompt.take(48).ifBlank { "New chat" }).id
+                                currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "user", prompt) }
+                            } catch (e: Exception) { Toast.makeText(context, "تعذر حفظ رسالتك سحابياً: " + e.message, Toast.LENGTH_LONG).show() }
                             val answer = try {
                                 askCloseAi(buildString {
                                     if (displayName.isNotBlank()) append("The user prefers to be called $displayName. ")
@@ -320,6 +324,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 "حصلت مشكلة أثناء الاتصال بخدمة CLOSE AI: ${e.message ?: "تأكد من الإنترنت وحاول مرة أخرى."}"
                             }
                             messages = messages + ChatMessage(answer, false)
+                            try { currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) }; cloudConversations = CloseAiCloud.conversations(accessToken) }
+                            catch (_: Exception) { Toast.makeText(context, "الرد ظهر، لكن تعذر حفظه سحابياً.", Toast.LENGTH_LONG).show() }
                             isLoading = false
                         }
                     }
@@ -341,7 +347,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 haptics, { haptics = it; prefs.edit().putBoolean("haptics", it).apply() },
                 enterToSend, { enterToSend = it; prefs.edit().putBoolean("enter_send", it).apply() },
                 saveHistory, { saveHistory = it; prefs.edit().putBoolean("save_history", it).apply() },
-                onClear = { messages = emptyList(); Toast.makeText(context, "تم مسح المحادثة الحالية", Toast.LENGTH_SHORT).show() }
+                onClear = { messages = emptyList(); currentConversationId = null; Toast.makeText(context, "تم مسح المحادثة الحالية", Toast.LENGTH_SHORT).show() },
+                darkMode = darkMode, onDarkMode = { darkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() }
             )
             MenuPage.PERSONALIZE -> PersonalizationPage(
                 displayName, { displayName = it; prefs.edit().putString("display_name", it).apply() },

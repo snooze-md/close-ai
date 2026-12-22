@@ -191,6 +191,19 @@ private fun hasInternetConnection(context: Context): Boolean {
 private suspend fun askCloseAi(token: String, prompt: String, imageBase64: String? = null, mimeType: String = "image/jpeg"): String =
     CloseAiCloud.chatCompletion(token, prompt, imageBase64, mimeType)
 
+// ✦ اكتشاف لغة الصوت تلقائياً عند اختيار Auto detect.
+private fun detectVoiceLanguage(text: String, selected: String): String {
+    if (selected != "auto") return selected
+    return when {
+        Regex("[\\u0600-\\u06FF]").containsMatchIn(text) -> "ar"
+        Regex("[\\u0900-\\u097F]").containsMatchIn(text) -> "hi"
+        Regex("[\\u3040-\\u30FF]").containsMatchIn(text) -> "ja"
+        Regex("[\\u4E00-\\u9FFF]").containsMatchIn(text) -> "zh"
+        Regex("[\\u0400-\\u04FF]").containsMatchIn(text) -> "ru"
+        else -> "en"
+    }
+}
+
 @Composable
 private fun LoadingSkeleton() {
     val transition = rememberInfiniteTransition(label = "skeleton")
@@ -256,7 +269,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var voiceSpeaking by remember { mutableStateOf(false) }
     var voiceReply by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf("") }
-    var voiceLanguage by remember { mutableStateOf("ar") }
+    var voiceLanguage by remember { mutableStateOf("auto") }
     var showMenu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(MenuPage.CHAT) }
     var searchText by remember { mutableStateOf("") }
@@ -285,7 +298,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             voiceReply = ""
             scope.launch {
                 try {
-                    val answer = CloseAiServices.voiceChat(spoken, "khalid", voiceLanguage, "1")
+                    val answer = CloseAiServices.voiceChat(spoken, "khalid", detectVoiceLanguage(spoken, voiceLanguage), "1")
                     voiceReply = answer.reply
                     voiceBusy = false
                     voiceSpeaking = true
@@ -305,7 +318,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         if (granted) {
             val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage)
+                if (voiceLanguage != "auto") putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to CLOSE AI")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
@@ -882,12 +895,19 @@ private fun VoiceChatPage(
                 }
             }
             if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                Text("Language", color = SubText, fontSize = 12.sp)
-                Spacer(Modifier.width(9.dp))
-                listOf("ar", "en", "fr", "es").forEach { code ->
-                    FilterChip(selected = language == code, onClick = { onLanguage(code) }, label = { Text(code.uppercase()) })
-                    Spacer(Modifier.width(4.dp))
+            var languageMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { languageMenu = true }, shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Default.Language, null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(if (language == "auto") "Auto detect" else language.uppercase())
+                    Icon(Icons.Default.ArrowDropDown, null)
+                }
+                DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
+                    listOf("auto", "ar", "en", "fr", "es", "de", "pt", "hi", "zh", "ja", "ru", "tr", "it", "ko").forEach { code ->
+                        DropdownMenuItem(text = { Text(if (code == "auto") "Auto detect" else code.uppercase()) },
+                            onClick = { onLanguage(code); languageMenu = false })
+                    }
                 }
             }
             Spacer(Modifier.height(13.dp))

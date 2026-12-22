@@ -884,7 +884,9 @@ private fun ImageStudioPage(
     onPick: () -> Unit,
     onAnalyze: () -> Unit,
     onCreate: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 20.dp)) {
         Text("Image Studio", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
@@ -957,7 +959,20 @@ private fun ImageStudioPage(
             Spacer(Modifier.height(22.dp))
             Text("YOUR RESULT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(8.dp))
-            AsyncImage(model = result, contentDescription = "AI edited image", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)))
+            AsyncImage(model = result, contentDescription = "AI generated image", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Default.Download, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Save image")
+                }
+                OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Default.Share, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share link")
+                }
+            }
             if (explanation.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
                 Surface(color = Soft, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {

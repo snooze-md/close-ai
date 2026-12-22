@@ -10,6 +10,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,7 +54,7 @@ object CloseAiServices {
             append("user: ").append(prompt)
         }.takeLast(18000)
         val query = "prompt=" + URLEncoder.encode(contextPrompt, "UTF-8") + "&model=chatgpt"
-        val raw = getText(FAST_CHAT_URL + "?" + query, 90000)
+        val raw = runInterruptible { getText(FAST_CHAT_URL + "?" + query, 90000) }
         val json = try { JSONObject(raw) } catch (_: Exception) {
             return@withContext raw.trim().takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("ChatGPT API returned an empty response.")

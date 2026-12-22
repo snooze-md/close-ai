@@ -261,6 +261,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var studioImage by remember { mutableStateOf<Uri?>(null) }
     var studioPrompt by remember { mutableStateOf("") }
     var studioDescription by remember { mutableStateOf("") }
+    var studioExplanation by remember { mutableStateOf("") }
     var studioResult by remember { mutableStateOf<String?>(null) }
     var studioBusy by remember { mutableStateOf(false) }
     var studioRatio by remember { mutableStateOf("1:1") }
@@ -287,6 +288,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     val studioImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         studioImage = uri
         studioDescription = ""
+        studioExplanation = ""
         studioResult = null
     }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -530,7 +532,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 } })
             MenuPage.LIBRARY -> LibraryPage()
             MenuPage.IMAGE_STUDIO -> ImageStudioPage(
-                image = studioImage, description = studioDescription, prompt = studioPrompt, onPrompt = { studioPrompt = it },
+                image = studioImage, description = studioDescription, explanation = studioExplanation,
+                prompt = studioPrompt, onPrompt = { studioPrompt = it },
                 result = studioResult, busy = studioBusy, ratio = studioRatio, onRatio = { studioRatio = it },
                 onPick = { studioImagePickerLauncher.launch("image/*") },
                 onAnalyze = {
@@ -553,6 +556,19 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("تعذر قراءة الصورة.")
                             val edited = CloseAiServices.editImage(context, bytes, context.contentResolver.getType(uri) ?: "image/jpeg", studioPrompt, studioRatio)
                             studioResult = edited.imageUri
+                            studioExplanation = try {
+                                val finalDescription = if (edited.imageUri.startsWith("http")) {
+                                    CloseAiServices.imageToPromptFromUrl(edited.imageUri)
+                                } else {
+                                    val finalUri = Uri.parse(edited.imageUri)
+                                    val finalBytes = context.contentResolver.openInputStream(finalUri)?.use { it.readBytes() }
+                                        ?: throw IllegalStateException("تعذر قراءة الصورة الناتجة.")
+                                    CloseAiServices.imageToPrompt(finalBytes, context.contentResolver.getType(finalUri) ?: "image/png", "edited-result")
+                                }
+                                CloseAiServices.deepSeekChat("Explain the final edited image to the user in a friendly, concise way. Mention the visible result without inventing details. Image description: " + finalDescription)
+                            } catch (_: Exception) {
+                                edited.description.ifBlank { "Your edited image is ready. You can view it above." }
+                            }
                             Toast.makeText(context, "Image edit completed.", Toast.LENGTH_SHORT).show()
                         } catch (e: Exception) { Toast.makeText(context, e.message ?: "Image editing failed", Toast.LENGTH_LONG).show() }
                         finally { studioBusy = false }
@@ -773,6 +789,7 @@ private fun ChatContent(
 private fun ImageStudioPage(
     image: Uri?,
     description: String,
+    explanation: String,
     prompt: String,
     onPrompt: (String) -> Unit,
     result: String?,
@@ -847,6 +864,16 @@ private fun ImageStudioPage(
             Text("YOUR RESULT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(8.dp))
             AsyncImage(model = result, contentDescription = "AI edited image", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)))
+            if (explanation.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Surface(color = Soft, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(13.dp)) {
+                        Text("CLOSE AI", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(explanation, color = MainText, fontSize = 13.sp, lineHeight = 19.sp)
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
         Text("✦ JA3FAR DEVELOPER ✦", color = SubText, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())

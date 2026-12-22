@@ -162,7 +162,6 @@ object CloseAiServices {
         val player = activePlayer ?: return
         activePlayer = null
         try { player.stop() } catch (_: Exception) { }
-        try { player.release() } catch (_: Exception) { }
     }
 
     private fun postJson(url: String, body: String): String {

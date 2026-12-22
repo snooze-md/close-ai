@@ -25,6 +25,8 @@ data class NezukoImageResult(val imageUri: String, val description: String)
 object CloseAiServices {
     private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"
     private const val VOICE_TO_TEXT_URL = "https://api.nezuko-wa.web.id/api/tools/voice-to-text"
+    private const val IMAGE_CREATE_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-Create-images"
+    private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/ai-image-edit"
     private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
     private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-edit"
     private const val VOICE_URL = "https://api.nezuko-wa.web.id/api/ai/voice-chat"
@@ -90,52 +92,26 @@ object CloseAiServices {
         findString(json, listOf("prompt", "description", "result", "text", "caption", "reply", "output")).ifBlank { raw.take(4000) }
     }
 
-    suspend fun editImage(context: Context, bytes: ByteArray, mimeType: String, prompt: String, ratio: String): NezukoImageResult = withContext(Dispatchers.IO) {
-        val connection = (URL(IMAGE_EDIT_URL).openConnection() as HttpURLConnection)
-        val boundary = "----CloseAi" + System.currentTimeMillis()
-        val rawBytes: ByteArray
-        val contentType: String
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 30000
-            connection.readTimeout = 180000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            connection.setRequestProperty("Accept", "application/json, image/*")
-            connection.outputStream.use { output ->
-                writePart(output, boundary, "file", "upload." + extensionFor(mimeType), mimeType, bytes)
-                writePart(output, boundary, "prompt", null, null, prompt.toByteArray(Charsets.UTF_8))
-                writePart(output, boundary, "ratio", null, null, ratio.toByteArray(Charsets.UTF_8))
-                output.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val result = stream?.use { it.readBytes() } ?: ByteArray(0)
-            if (code !in 200..299) throw IllegalStateException("NanoBanana HTTP $code: " + String(result, Charsets.UTF_8).take(500))
-            contentType = connection.contentType.orEmpty()
-            rawBytes = result
-        } finally { connection.disconnect() }
-
-        if (contentType.startsWith("image/")) {
-            val file = File(context.cacheDir, "close_ai_edit_" + System.currentTimeMillis() + "." + extensionFor(contentType))
-            file.writeBytes(rawBytes)
-            return@withContext NezukoImageResult(Uri.fromFile(file).toString(), "Image edited successfully.")
-        }
-        val raw = String(rawBytes, Charsets.UTF_8)
-        val json = try { JSONObject(raw) } catch (_: Exception) { throw IllegalStateException("Unexpected image-edit response: " + raw.take(400)) }
-        if (json.has("success") && !json.optBoolean("success", true)) throw IllegalStateException(json.optString("message", json.optString("error", "Image edit failed")))
-        val imageValue = findString(json, listOf("image_url", "imageUrl", "url", "result_url", "output_url", "image", "result", "base64", "image_base64"))
-        if (imageValue.isBlank()) throw IllegalStateException("NanoBanana response did not include an image URL or image data: " + raw.take(500))
-        val imageUri = if (imageValue.startsWith("data:image/")) {
-            val encoded = imageValue.substringAfter("base64,", "")
-            val imageData = Base64.decode(encoded, Base64.DEFAULT)
-            val mime = imageValue.substringAfter("data:").substringBefore(";")
-            val file = File(context.cacheDir, "close_ai_edit_" + System.currentTimeMillis() + "." + extensionFor(mime))
-            file.writeBytes(imageData)
-            Uri.fromFile(file).toString()
-        } else imageValue
-        NezukoImageResult(imageUri, findString(json, listOf("description", "prompt", "message", "text")))
+    // ✦ إنشاء صورة جديدة من وصف نصي عبر NanoBanana Create Images.
+    suspend fun createImage(prompt: String, type: String = "default", ratio: String = "1:1", index: Int = 1): EditedImage = withContext(Dispatchers.IO) {
+        val query = "prompt=" + URLEncoder.encode(prompt, "UTF-8") +
+            "&type=" + URLEncoder.encode(type, "UTF-8") +
+            "&ratio=" + URLEncoder.encode(ratio, "UTF-8") +
+            "&index=" + index
+        val raw = getText(IMAGE_CREATE_URL + "?" + query, 120000)
+        parseImageResult(raw)
     }
+
+    // ✦ تعديل صورة مرفوعة مع وصف التعديل المطلوب.
+    suspend fun editImage(context: Context, bytes: ByteArray, mimeType: String, prompt: String, ratio: String): EditedImage = withContext(Dispatchers.IO) {
+        val parts = listOf(
+            MultipartPart("file", "close-ai-source." + extensionFor(mimeType), mimeType, bytes),
+            MultipartPart("prompt", null, null, prompt.toByteArray(Charsets.UTF_8))
+        )
+        val raw = postMultipart(IMAGE_EDIT_URL, parts, 120000)
+        parseImageResult(raw)
+    }
+
 
     suspend fun voiceChat(prompt: String, voice: String = "khalid", lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
         val query = listOf("prompt" to prompt, "voice" to voice, "lang" to lang, "speed" to speed)

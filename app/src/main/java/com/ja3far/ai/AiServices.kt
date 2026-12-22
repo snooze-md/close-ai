@@ -285,7 +285,7 @@ object CloseAiServices {
             throw IllegalStateException("Image API returned an unsupported response: " + direct.take(350))
         }
         if ((json.has("success") && !json.optBoolean("success", true)) ||
-            (json.has("status") && json.opt("status") == false)) {
+            (json.has("status") && (json.opt("status") == false || json.optString("status").equals("error", true) || json.optString("status").equals("false", true)))) {
             throw IllegalStateException(
                 json.optString("message").ifBlank { json.optString("error").ifBlank { "Image generation failed." } }
             )

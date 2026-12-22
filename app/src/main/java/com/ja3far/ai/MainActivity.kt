@@ -405,6 +405,14 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         } else saveStudioImageToGallery()
     }
 
+    val stopVoiceChat: () -> Unit = {
+        if (voiceSpeaking) {
+            CloseAiServices.stopAudio()
+            voiceSpeaking = false
+            voiceBusy = false
+        } else stopVoiceCapture()
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
         prefs.edit().putBoolean("notifications", granted).apply()
@@ -710,7 +718,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             )
             MenuPage.VOICE_CHAT -> VoiceChatPage(
                 reply = voiceReply, busy = voiceBusy, speaking = voiceSpeaking, listening = voiceMode, error = voiceError,
-                language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture, onStop = stopVoiceCapture
+                language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture, onStop = stopVoiceChat
             )
             MenuPage.ACCOUNT -> AccountPage(
                 accessToken = prefs.getString("supabase_access_token", "") ?: "",
@@ -1138,12 +1146,12 @@ private fun VoiceChatPage(
             }
             Spacer(Modifier.height(13.dp))
             Box(Modifier.size(66.dp).clip(CircleShape).background(Dark)
-                .clickable(enabled = !busy && !speaking, onClick = { if (listening) onStop() else onSpeak() }), Alignment.Center) {
-                if (busy) CircularProgressIndicator(Modifier.size(25.dp), color = OnDark, strokeWidth = 2.dp)
-                else Icon(if (listening) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (listening) "Stop recording" else "Start voice chat", tint = OnDark, modifier = Modifier.size(29.dp))
+                .clickable(enabled = !busy || speaking, onClick = { if (listening || speaking) onStop() else onSpeak() }), Alignment.Center) {
+                if (busy && !speaking) CircularProgressIndicator(Modifier.size(25.dp), color = OnDark, strokeWidth = 2.dp)
+                else Icon(if (listening || speaking) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (listening || speaking) "Stop voice" else "Start voice chat", tint = OnDark, modifier = Modifier.size(29.dp))
             }
             Spacer(Modifier.height(8.dp))
-            Text(when { listening -> "Tap to stop recording"; busy || speaking -> "Please wait..."; else -> "Tap to speak" }, color = SubText, fontSize = 11.sp)
+            Text(when { listening -> "Tap to stop recording"; speaking -> "Tap to stop speaking"; busy -> "Please wait..."; else -> "Tap to speak" }, color = SubText, fontSize = 11.sp)
         }
     }
 }

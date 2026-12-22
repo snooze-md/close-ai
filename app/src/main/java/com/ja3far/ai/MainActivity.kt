@@ -582,7 +582,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 val history = buildList {
                                     add(JSONObject().put("role", "system").put("content",
                                         "You are CLOSE AI. Never identify as another AI brand. Use clear Markdown when useful. " +
-                                            if (responseStyle != "Balanced") "Answer in a ${responseStyle} style. " else "" +
+                                            (if (responseStyle != "Balanced") "Answer in a ${responseStyle} style. " else "") +
                                             when (responseLanguage) {
                                                 "English" -> "Reply in English."
                                                 "العربية" -> "Reply in Arabic."

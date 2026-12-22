@@ -579,8 +579,20 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         isLoading = true
                         chatJob = scope.launch {
                             val answer = try {
-                                val history = messages.dropLast(2).takeLast(12).map { item ->
-                                    JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text)
+                                val history = buildList {
+                                    add(JSONObject().put("role", "system").put("content",
+                                        "You are CLOSE AI. Never identify as another AI brand. Use clear Markdown when useful. " +
+                                            if (responseStyle != "Balanced") "Answer in a ${responseStyle} style. " else "" +
+                                            when (responseLanguage) {
+                                                "English" -> "Reply in English."
+                                                "العربية" -> "Reply in Arabic."
+                                                "Darija" -> "Reply in Moroccan Darija."
+                                                else -> "Reply in the user's language."
+                                            }
+                                    ))
+                                    messages.dropLast(2).takeLast(12).forEach { item ->
+                                        add(JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text))
+                                    }
                                 }
                                 CloseAiServices.deepSeekChat(prompt, history)
                             } catch (e: Exception) {

@@ -226,6 +226,19 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var responseLanguage by remember { mutableStateOf(prefs.getString("response_language", "Auto") ?: "Auto") }
     val scope = rememberCoroutineScope()
     var authenticated by remember { mutableStateOf(!prefs.getString("supabase_access_token", "").isNullOrBlank()) }
+    // ✦ JA3FAR DEVELOPER ✦ حالات المزامنة السحابية والجلسة والثيم.
+    var accessToken by remember { mutableStateOf(prefs.getString("supabase_access_token", "") ?: "") }
+    var currentConversationId by remember { mutableStateOf<String?>(null) }
+    var cloudConversations by remember { mutableStateOf<List<CloudConversation>>(emptyList()) }
+    var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+
+    // ✦ تحميل المحادثات المرتبطة بحساب المستخدم بعد تسجيل الدخول.
+    LaunchedEffect(authenticated, accessToken) {
+        if (authenticated && accessToken.isNotBlank()) {
+            try { cloudConversations = CloseAiCloud.conversations(accessToken) }
+            catch (_: Exception) { cloudConversations = emptyList() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (hasInternetConnection(context)) delay(900)
@@ -240,6 +253,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         CloseAiLoginScreen(onAuthenticated = { access, refresh ->
             prefs.edit().putString("supabase_access_token", access)
                 .putString("supabase_refresh_token", refresh).apply()
+            accessToken = access
             authenticated = true
         }, onStartOAuth = onStartOAuth, oauthCallback = oauthCallback, onOAuthCallbackConsumed = onOAuthCallbackConsumed)
         return
@@ -338,6 +352,9 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 onSignOut = {
                     prefs.edit().remove("supabase_access_token").remove("supabase_refresh_token").remove("supabase_pkce_verifier").apply()
                     authenticated = false
+                    accessToken = ""
+                    currentConversationId = null
+                    cloudConversations = emptyList()
                     messages = emptyList()
                     page = MenuPage.CHAT
                 }

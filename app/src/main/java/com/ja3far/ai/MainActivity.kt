@@ -357,7 +357,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     val language = if (voiceLanguage == "auto") "" else voiceLanguage
                     val transcript = CloseAiServices.voiceToText(file.readBytes(), "audio/mp4", file.name, language)
                     voiceReply = transcript
-                    val answer = CloseAiServices.voiceChat(transcript, "khalid", detectVoiceLanguage(transcript, voiceLanguage), "1")
+                    val answer = CloseAiServices.voiceChat(transcript, "omar", detectVoiceLanguage(transcript, voiceLanguage), "1")
                     voiceReply = answer.reply
                     voiceSpeaking = true
                     CloseAiServices.playAudio(answer.audioUrl)
@@ -504,7 +504,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                         "العربية" -> append("Reply in Arabic. ")
                                         "Darija" -> append("Reply in Moroccan Darija. ")
                                     }
-                                    append("You are CLOSE AI, a helpful multilingual AI assistant. Detect the latest user's language and reply in that language unless a response language was explicitly selected. ")
+                                    append("You are CLOSE AI, a helpful multilingual AI assistant. Never identify yourself as ChatGPT, OpenAI, Gemini, DeepSeek or any other AI brand. Use clear Markdown for headings, lists, comparison tables and fenced code blocks whenever useful. Detect the latest user's language and reply in that language unless a response language was explicitly selected. ")
                                 }
                                 val history = buildList {
                                     add(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -757,7 +757,7 @@ private fun ChatContent(
                         Surface(color = if (message.fromUser) Soft else CardBg, shape = RoundedCornerShape(17.dp),
                             modifier = Modifier.widthIn(max = 320.dp).border(1.dp,
                                 if (message.fromUser) Line else Color.Transparent, RoundedCornerShape(17.dp))) {
-                            Text(markdownAnnotated(message.text), Modifier.padding(14.dp), color = MainText, fontSize = 14.sp, lineHeight = 21.sp)
+                            MarkdownRenderer(message.text, Modifier.padding(14.dp))
                         }
                     }
                     if (!message.fromUser) {

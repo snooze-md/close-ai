@@ -465,6 +465,45 @@ private fun ChatContent(
     }
 }
 
+
+@Composable
+private fun ConversationSearchPage(
+    conversations: List<CloudConversation>,
+    value: String,
+    onValue: (String) -> Unit,
+    onOpen: (CloudConversation) -> Unit,
+    onDelete: (CloudConversation) -> Unit
+) {
+    val matches = conversations.filter { it.title.contains(value, ignoreCase = true) }
+    Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+        Text("Your conversations", color = MainText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(value, onValue, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("Search your chats...") }, leadingIcon = { Icon(Icons.Default.Search, null) })
+        Spacer(Modifier.height(12.dp))
+        if (matches.isEmpty()) {
+            Text("No saved conversations yet. Start a chat and it will appear here.", color = SubText, fontSize = 13.sp)
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(matches, key = { it.id }) { item ->
+                    Surface(color = Soft, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().clickable { onOpen(item) }.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.ChatBubbleOutline, null, tint = MainText)
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                                Text(item.updatedAt.take(10), color = SubText, fontSize = 10.sp)
+                            }
+                            IconButton(onClick = { onDelete(item) }) { Icon(Icons.Default.DeleteOutline, "Delete conversation", tint = SubText) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SearchPage(messages: List<ChatMessage>, value: String, onValue: (String) -> Unit) {
     val matches = messages.filter { it.text.contains(value, ignoreCase = true) && value.isNotBlank() }
@@ -544,7 +583,8 @@ private fun SettingsPage(
     haptics: Boolean, onHaptics: (Boolean) -> Unit,
     enterToSend: Boolean, onEnterToSend: (Boolean) -> Unit,
     saveHistory: Boolean, onSaveHistory: (Boolean) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    darkMode: Boolean, onDarkMode: (Boolean) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
         Text("Settings", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
@@ -553,7 +593,8 @@ private fun SettingsPage(
         SettingSwitchRow("Notifications preference", "Saved for when notification support is added.", notifications, onNotifications)
         SettingSwitchRow("Haptic feedback preference", "Saved as your preference; vibration effects are not enabled yet.", haptics, onHaptics)
         SettingSwitchRow("Enter to send", "Use the keyboard send action to send messages.", enterToSend, onEnterToSend)
-        SettingSwitchRow("Save chat history", "Save and restore this conversation locally on this device.", saveHistory, onSaveHistory)
+        SettingSwitchRow("Save chat history", "Save and sync your conversations with your account.", saveHistory, onSaveHistory)
+        SettingSwitchRow("Dark mode", "Use a dark interface throughout CLOSE AI.", darkMode, onDarkMode)
         Spacer(Modifier.height(15.dp))
         HorizontalDivider(color = Line)
         Spacer(Modifier.height(12.dp))
@@ -563,7 +604,7 @@ private fun SettingsPage(
             Spacer(Modifier.width(8.dp))
             Text("Clear current conversation", color = MainText)
         }
-        Text("Settings and chat history are stored locally on this device. Notification delivery, vibration effects and cloud sync are not enabled yet.",
+        Text("Your conversations are synced to your signed-in Supabase account. Notification delivery and vibration effects are preferences for future support.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
     }
 }

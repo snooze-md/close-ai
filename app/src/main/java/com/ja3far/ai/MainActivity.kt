@@ -398,7 +398,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         isLoading = true
                         scope.launch {
                             val answer = try {
-                                askCloseAi(buildString {
+                                askCloseAi(accessToken, buildString {
                                     append("You are CLOSE AI, a helpful AI assistant created by SNOOZE. ")
                                     messages.takeLast(12).forEach { item ->
                                         append(if (item.fromUser) "\\nUser: " else "\\nCLOSE AI: ")

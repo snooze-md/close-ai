@@ -1,0 +1,218 @@
+package com.ja3far.ai
+
+import android.content.Context
+import android.media.MediaPlayer
+import android.net.Uri
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+// ╔══════════════════════════════════════════════════════════════════╗
+// ║  ✦ JA3FAR DEVELOPER ✦                                           ║
+// ║  ⏤͟͟͞͞⸙ְ̻࠭🐤ᩙ 𝐉3𝐈𝐅𝐀𝐑 𑂘⃘۪〬🫐ᩙ⸙ְ̻࠭                      ║
+// ║  https://whatsapp.com/channel/0029Vb7s0xvGJP8DmjzHGb2L          ║
+// ╚══════════════════════════════════════════════════════════════════╝
+
+data class NezukoVoiceResult(val reply: String, val audioUrl: String)
+data class NezukoImageResult(val imageUri: String, val description: String)
+
+object CloseAiServices {
+    private const val DEEPSEEK_URL = "https://api.nezuko-wa.web.id/api/ai/deepseek-chat"
+    private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
+    private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-edit"
+    private const val VOICE_URL = "https://api.nezuko-wa.web.id/api/ai/voice-chat"
+
+    suspend fun deepSeekChat(prompt: String, history: List<JSONObject> = emptyList()): String = withContext(Dispatchers.IO) {
+        val messages = JSONArray()
+        history.takeLast(12).forEach { messages.put(it) }
+        messages.put(JSONObject().put("role", "user").put("content", prompt))
+        val raw = postJson(DEEPSEEK_URL, JSONObject().put("messages", messages).put("temperature", 0.7).put("max_tokens", 3000).toString())
+        val json = JSONObject(raw)
+        if (!json.optBoolean("success", false)) throw IllegalStateException(json.optString("error", "DeepSeek API request failed"))
+        json.optString("reply").takeIf { it.isNotBlank() } ?: throw IllegalStateException("DeepSeek returned an empty reply.")
+    }
+
+    suspend fun imageToPrompt(bytes: ByteArray, mimeType: String, fileName: String): String = withContext(Dispatchers.IO) {
+        val raw = postMultipart(IMAGE_PROMPT_URL, listOf(MultipartPart("file", fileName, mimeType, bytes)))
+        val json = JSONObject(raw)
+        if (json.has("success") && !json.optBoolean("success", true)) throw IllegalStateException(json.optString("message", json.optString("error", "Image analysis failed")))
+        findString(json, listOf("prompt", "description", "result", "text", "caption")).ifBlank { raw.take(4000) }
+    }
+
+    suspend fun editImage(context: Context, bytes: ByteArray, mimeType: String, prompt: String, ratio: String): NezukoImageResult = withContext(Dispatchers.IO) {
+        val connection = (URL(IMAGE_EDIT_URL).openConnection() as HttpURLConnection)
+        val boundary = "----CloseAi" + System.currentTimeMillis()
+        val rawBytes: ByteArray
+        val contentType: String
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 30000
+            connection.readTimeout = 180000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            connection.setRequestProperty("Accept", "application/json, image/*")
+            connection.outputStream.use { output ->
+                writePart(output, boundary, "file", "upload." + extensionFor(mimeType), mimeType, bytes)
+                writePart(output, boundary, "prompt", null, null, prompt.toByteArray(Charsets.UTF_8))
+                writePart(output, boundary, "ratio", null, null, ratio.toByteArray(Charsets.UTF_8))
+                output.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val result = stream?.use { it.readBytes() } ?: ByteArray(0)
+            if (code !in 200..299) throw IllegalStateException("NanoBanana HTTP $code: " + String(result, Charsets.UTF_8).take(500))
+            contentType = connection.contentType.orEmpty()
+            rawBytes = result
+        } finally { connection.disconnect() }
+
+        if (contentType.startsWith("image/")) {
+            val file = File(context.cacheDir, "close_ai_edit_" + System.currentTimeMillis() + "." + extensionFor(contentType))
+            file.writeBytes(rawBytes)
+            return@withContext NezukoImageResult(Uri.fromFile(file).toString(), "Image edited successfully.")
+        }
+        val raw = String(rawBytes, Charsets.UTF_8)
+        val json = try { JSONObject(raw) } catch (_: Exception) { throw IllegalStateException("Unexpected image-edit response: " + raw.take(400)) }
+        if (json.has("success") && !json.optBoolean("success", true)) throw IllegalStateException(json.optString("message", json.optString("error", "Image edit failed")))
+        val imageValue = findString(json, listOf("image_url", "imageUrl", "url", "result_url", "output_url", "image", "result", "base64"))
+        if (imageValue.isBlank()) throw IllegalStateException("NanoBanana response did not include an image URL or image data: " + raw.take(500))
+        val imageUri = if (imageValue.startsWith("data:image/")) {
+            val encoded = imageValue.substringAfter("base64,", "")
+            val imageData = Base64.decode(encoded, Base64.DEFAULT)
+            val mime = imageValue.substringAfter("data:").substringBefore(";")
+            val file = File(context.cacheDir, "close_ai_edit_" + System.currentTimeMillis() + "." + extensionFor(mime))
+            file.writeBytes(imageData)
+            Uri.fromFile(file).toString()
+        } else imageValue
+        NezukoImageResult(imageUri, findString(json, listOf("description", "prompt", "message", "text")))
+    }
+
+    suspend fun voiceChat(prompt: String, voice: String = "khalid", lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
+        val query = listOf("prompt" to prompt, "voice" to voice, "lang" to lang, "speed" to speed)
+            .joinToString("&") { pair -> pair.first + "=" + URLEncoder.encode(pair.second, "UTF-8") }
+        val json = JSONObject(getText(VOICE_URL + "?" + query, 90000))
+        if (!json.optBoolean("success", false)) throw IllegalStateException(json.optString("message", json.optString("error", "Voice API failed")))
+        val reply = json.optString("reply")
+        val audio = json.optString("audio_url")
+        if (reply.isBlank() || audio.isBlank()) throw IllegalStateException("Voice API did not return both reply and audio.")
+        NezukoVoiceResult(reply, audio)
+    }
+
+    suspend fun playAudio(url: String) = withContext(Dispatchers.IO) {
+        val player = MediaPlayer()
+        try {
+            player.setDataSource(url)
+            player.prepare()
+            player.start()
+            while (player.isPlaying) Thread.sleep(180)
+        } finally {
+            try { player.stop() } catch (_: Exception) { }
+            player.release()
+        }
+    }
+
+    private fun postJson(url: String, body: String): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 20000
+            connection.readTimeout = 120000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("API HTTP $code: " + raw.take(500))
+            raw
+        } finally { connection.disconnect() }
+    }
+
+    private fun getText(url: String, timeout: Int): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 20000
+            connection.readTimeout = timeout
+            connection.setRequestProperty("Accept", "application/json")
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("API HTTP $code: " + raw.take(500))
+            raw
+        } finally { connection.disconnect() }
+    }
+
+    private data class MultipartPart(val name: String, val fileName: String?, val mime: String?, val bytes: ByteArray)
+
+    private fun postMultipart(url: String, parts: List<MultipartPart>): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        val boundary = "----CloseAi" + System.currentTimeMillis()
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 30000
+            connection.readTimeout = 180000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            connection.setRequestProperty("Accept", "application/json")
+            connection.outputStream.use { output ->
+                parts.forEach { part -> writePart(output, boundary, part.name, part.fileName, part.mime, part.bytes) }
+                output.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("API HTTP $code: " + raw.take(500))
+            return raw
+        } finally { connection.disconnect() }
+    }
+
+    private fun writePart(output: java.io.OutputStream, boundary: String, name: String, fileName: String?, mime: String?, bytes: ByteArray) {
+        output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+        val file = if (fileName == null) "" else "; filename=\"$fileName\""
+        output.write("Content-Disposition: form-data; name=\"$name\"$file\r\n".toByteArray(Charsets.UTF_8))
+        if (mime != null) output.write("Content-Type: $mime\r\n".toByteArray(Charsets.UTF_8))
+        output.write("\r\n".toByteArray(Charsets.UTF_8))
+        output.write(bytes)
+        output.write("\r\n".toByteArray(Charsets.UTF_8))
+    }
+
+    private fun findString(json: JSONObject, keys: List<String>): String {
+        keys.forEach { key ->
+            val value = json.opt(key)
+            if (value is String && value.isNotBlank()) return value
+        }
+        val names = json.keys()
+        while (names.hasNext()) {
+            val value = json.opt(names.next())
+            if (value is JSONObject) {
+                val nested = findString(value, keys)
+                if (nested.isNotBlank()) return nested
+            } else if (value is JSONArray) {
+                for (i in 0 until value.length()) {
+                    val nestedValue = value.opt(i)
+                    if (nestedValue is JSONObject) {
+                        val nested = findString(nestedValue, keys)
+                        if (nested.isNotBlank()) return nested
+                    }
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun extensionFor(mime: String): String = when {
+        mime.contains("png", true) -> "png"
+        mime.contains("webp", true) -> "webp"
+        mime.contains("gif", true) -> "gif"
+        else -> "jpg"
+    }
+}
+
+// ✦ JA3FAR DEVELOPER ✦

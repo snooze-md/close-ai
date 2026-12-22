@@ -39,7 +39,7 @@ object CloseAiServices {
     private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
     private const val VOICE_URL = "https://api.nezuko-wa.web.id/api/ai/voice-chat"
 
-    // ✦ ربط المحادثة السريعة بخدمة ChatGPT وإرجاع الرد فور وصوله من الـAPI.
+    // ✦ ربط محادثات CLOSE AI بموديل Claude عبر Nezuko Fast Chat API. //
     suspend fun deepSeekChat(prompt: String, history: List<JSONObject> = emptyList()): String = withContext(Dispatchers.IO) {
         val contextPrompt = buildString {
             history.filter { it.optString("role") == "system" }.forEach { item ->
@@ -53,18 +53,18 @@ object CloseAiServices {
             }
             append("user: ").append(prompt)
         }.takeLast(18000)
-        val query = "prompt=" + URLEncoder.encode(contextPrompt, "UTF-8") + "&model=chatgpt"
+        val query = "prompt=" + URLEncoder.encode(contextPrompt, "UTF-8") + "&model=claude"
         val raw = runInterruptible { getText(FAST_CHAT_URL + "?" + query, 90000) }
         val json = try { JSONObject(raw) } catch (_: Exception) {
             return@withContext raw.trim().takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("ChatGPT API returned an empty response.")
+                ?: throw IllegalStateException("Claude API returned an empty response.")
         }
         if (json.has("success") && !json.optBoolean("success", true)) {
-            throw IllegalStateException(json.optString("message", json.optString("error", "ChatGPT API request failed")))
+            throw IllegalStateException(json.optString("message", json.optString("error", "Claude API request failed")))
         }
         findString(json, listOf("reply", "response", "answer", "result", "text", "content", "message"))
             .takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("ChatGPT API returned no text: " + raw.take(400))
+            ?: throw IllegalStateException("Claude API returned no text: " + raw.take(400))
     }
 
     // ✦ تحويل التسجيل الصوتي إلى نص عبر Nezuko Voice-to-Text.

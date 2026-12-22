@@ -94,7 +94,7 @@ private val CardBg get() = if (closeAiDarkState.value) Color(0xFF1A1A1A) else Co
 private val OnDark get() = if (closeAiDarkState.value) Color(0xFF111111) else Color.White
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
-private enum class MenuPage { CHAT, CONVERSATIONS, LIBRARY, ACCOUNT, SETTINGS, PERSONALIZE, HELP, ABOUT }
+private enum class MenuPage { CHAT, CONVERSATIONS, LIBRARY, ACCOUNT, SETTINGS, PERSONALIZE, HELP, ABOUT, IMAGE_STUDIO, VOICE_CHAT }
 
 // ✦ استرجاع المحادثة المحفوظة محلياً لو خيار حفظ السجل شغال.
 private fun loadChatHistory(prefs: android.content.SharedPreferences): List<ChatMessage> {
@@ -245,6 +245,18 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var showStartup by remember { mutableStateOf(true) }
     var input by remember { mutableStateOf("") }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
+    var studioImage by remember { mutableStateOf<Uri?>(null) }
+    var studioPrompt by remember { mutableStateOf("") }
+    var studioDescription by remember { mutableStateOf("") }
+    var studioResult by remember { mutableStateOf<String?>(null) }
+    var studioBusy by remember { mutableStateOf(false) }
+    var studioRatio by remember { mutableStateOf("1:1") }
+    var voiceMode by remember { mutableStateOf(false) }
+    var voiceBusy by remember { mutableStateOf(false) }
+    var voiceSpeaking by remember { mutableStateOf(false) }
+    var voiceReply by remember { mutableStateOf("") }
+    var voiceError by remember { mutableStateOf("") }
+    var voiceLanguage by remember { mutableStateOf("ar") }
     var showMenu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(MenuPage.CHAT) }
     var searchText by remember { mutableStateOf("") }
@@ -259,30 +271,58 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var responseLanguage by remember { mutableStateOf(prefs.getString("response_language", "Auto") ?: "Auto") }
     val scope = rememberCoroutineScope()
     val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> selectedImage = uri }
+    val studioImagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        studioImage = uri
+        studioDescription = ""
+        studioResult = null
+    }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) input = listOf(input.trim(), spoken).filter { it.isNotBlank() }.joinToString(" ")
-        }
+        val spoken = if (result.resultCode == android.app.Activity.RESULT_OK)
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null
+        if (!spoken.isNullOrBlank() && voiceMode) {
+            voiceBusy = true
+            voiceError = ""
+            voiceReply = ""
+            scope.launch {
+                try {
+                    val answer = CloseAiServices.voiceChat(spoken, "khalid", voiceLanguage, "1")
+                    voiceReply = answer.reply
+                    voiceBusy = false
+                    voiceSpeaking = true
+                    CloseAiServices.playAudio(answer.audioUrl)
+                } catch (e: Exception) {
+                    voiceError = e.message ?: "Voice chat failed. Please try again."
+                } finally {
+                    voiceBusy = false
+                    voiceSpeaking = false
+                    voiceMode = false
+                }
+            }
+        } else if (voiceMode) voiceMode = false
+        else if (!spoken.isNullOrBlank()) input = listOf(input.trim(), spoken).filter { it.isNotBlank() }.joinToString(" ")
     }
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to CLOSE AI")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
-            try { speechLauncher.launch(speechIntent) } catch (_: Exception) { Toast.makeText(context, "خدمة تحويل الصوت إلى كتابة غير متاحة على الجهاز.", Toast.LENGTH_LONG).show() }
-        } else Toast.makeText(context, "خاصك تسمح باستعمال الميكروفون.", Toast.LENGTH_LONG).show()
+            try { speechLauncher.launch(speechIntent) } catch (_: Exception) { voiceMode = false; Toast.makeText(context, "خدمة التعرف على الصوت غير متاحة على الجهاز.", Toast.LENGTH_LONG).show() }
+        } else { voiceMode = false; Toast.makeText(context, "خاصك تسمح باستعمال الميكروفون.", Toast.LENGTH_LONG).show() }
     }
-    val startVoiceInput = {
+    val startVoiceCapture = {
+        voiceMode = true
+        voiceError = ""
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to CLOSE AI")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
-            try { speechLauncher.launch(speechIntent) } catch (_: Exception) { Toast.makeText(context, "خدمة تحويل الصوت إلى كتابة غير متاحة على الجهاز.", Toast.LENGTH_LONG).show() }
+            try { speechLauncher.launch(speechIntent) } catch (_: Exception) { voiceMode = false; Toast.makeText(context, "خدمة التعرف على الصوت غير متاحة على الجهاز.", Toast.LENGTH_LONG).show() }
         } else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
@@ -350,6 +390,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         MenuPage.PERSONALIZE -> "Personalization"
                         MenuPage.HELP -> "Help center"
                         MenuPage.ABOUT -> "About CLOSE AI"
+                        MenuPage.IMAGE_STUDIO -> "Image Studio"
+                        MenuPage.VOICE_CHAT -> "Voice Chat"
                     }, color = SubText, fontSize = 11.sp
                 )
             }
@@ -370,6 +412,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     MenuRow(Icons.Default.Add, "New chat") { page = MenuPage.CHAT; messages = emptyList(); input = ""; selectedImage = null; showMenu = false }
                     MenuRow(Icons.Default.ChatBubbleOutline, "Conversations") { page = MenuPage.CONVERSATIONS; showMenu = false }
                     MenuRow(Icons.Default.BookmarkBorder, "Library") { page = MenuPage.LIBRARY; showMenu = false }
+                    MenuRow(Icons.Default.Image, "Image Studio") { page = MenuPage.IMAGE_STUDIO; showMenu = false }
+                    MenuRow(Icons.Default.GraphicEq, "Voice Chat") { page = MenuPage.VOICE_CHAT; showMenu = false }
                     MenuRow(Icons.Default.AccountCircle, "Account") { page = MenuPage.ACCOUNT; showMenu = false }
                     HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 5.dp))
                     MenuRow(Icons.Default.Settings, "Settings") { page = MenuPage.SETTINGS; showMenu = false }
@@ -383,7 +427,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         when (page) {
             MenuPage.CHAT -> ChatContent(
                 messages = messages, input = input, isLoading = isLoading, enterToSend = enterToSend,
-                selectedImage = selectedImage, onPickImage = { imagePickerLauncher.launch("image/*") }, onVoiceInput = startVoiceInput, onClearImage = { selectedImage = null },
+                selectedImage = selectedImage, onPickImage = { imagePickerLauncher.launch("image/*") }, onOpenVoice = { page = MenuPage.VOICE_CHAT }, onClearImage = { selectedImage = null },
                 onInput = { input = it },
                 onSend = {
                     val prompt = input.trim()

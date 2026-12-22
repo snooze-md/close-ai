@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- ✦ JA3FAR DEVELOPER ✦ صلاحية الميكروفون لتحويل الكلام إلى كتابة ✦ -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"

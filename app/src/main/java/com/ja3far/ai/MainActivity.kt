@@ -530,7 +530,7 @@ private fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 }
 
 private fun markdownAnnotated(source: String): AnnotatedString = buildAnnotatedString {
-    val pattern = Regex("""(\\*\\*(.+?)\\*\\*|\\*(.+?)\\*|\\x60(.+?)\\x60)""")
+    val pattern = Regex("""(\*\*(.+?)\*\*|\*(.+?)\*|\x60(.+?)\x60)""")
     var cursor = 0
     pattern.findAll(source).forEach { match ->
         append(source.substring(cursor, match.range.first))

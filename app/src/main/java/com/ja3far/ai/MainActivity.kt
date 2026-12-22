@@ -375,6 +375,29 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         }
     }
 
+    // ✦ JA3FAR DEVELOPER ✦ حفظ الصورة الناتجة مع طلب الصلاحية للأجهزة القديمة.
+    val saveStudioImageToGallery: () -> Unit = {
+        val imageToSave = studioResult
+        if (imageToSave != null) scope.launch {
+            try {
+                CloseAiServices.saveImageToGallery(context, imageToSave)
+                Toast.makeText(context, "Image saved to your gallery.", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Could not save image.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) saveStudioImageToGallery()
+        else Toast.makeText(context, "Storage permission is required to save the image.", Toast.LENGTH_LONG).show()
+    }
+    val onSaveStudioImage: () -> Unit = {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else saveStudioImageToGallery()
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
         prefs.edit().putBoolean("notifications", granted).apply()
@@ -593,6 +616,21 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         } catch (e: Exception) {
                             Toast.makeText(context, e.message ?: "Image generation failed", Toast.LENGTH_LONG).show()
                         } finally { studioBusy = false }
+                    }
+                },
+                onSave = onSaveStudioImage,
+                onShare = {
+                    val imageUrl = studioResult
+                    if (!imageUrl.isNullOrBlank()) {
+                        try {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, imageUrl)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Share CLOSE AI image"))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, e.message ?: "Unable to share image.", Toast.LENGTH_LONG).show()
+                        }
                     }
                 },
                 onEdit = {

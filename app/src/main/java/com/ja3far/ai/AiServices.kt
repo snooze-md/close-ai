@@ -1,6 +1,11 @@
 package com.ja3far.ai
 
 import android.content.Context
+import android.content.ContentValues
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.media.MediaPlayer
 import android.net.Uri
 import android.util.Base64
@@ -213,6 +218,61 @@ object CloseAiServices {
         output.write("\r\n".toByteArray(Charsets.UTF_8))
         output.write(bytes)
         output.write("\r\n".toByteArray(Charsets.UTF_8))
+    }
+
+
+    // ✦ حفظ الصورة الناتجة داخل معرض الصور على الجهاز.
+    suspend fun saveImageToGallery(context: Context, source: String): Uri = withContext(Dispatchers.IO) {
+        val bytes = when {
+            source.startsWith("data:image/") -> {
+                val encoded = source.substringAfter(",", "")
+                if (encoded.isBlank()) throw IllegalStateException("Image data is empty.")
+                Base64.decode(encoded, Base64.DEFAULT)
+            }
+            source.startsWith("content://") || source.startsWith("file://") -> {
+                context.contentResolver.openInputStream(Uri.parse(source))?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Unable to read the generated image.")
+            }
+            source.startsWith("https://") || source.startsWith("http://") -> {
+                val connection = URL(source).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 20000
+                    connection.readTimeout = 90000
+                    val status = connection.responseCode
+                    if (status !in 200..299) throw IllegalStateException("Image download failed (HTTP $status).")
+                    connection.inputStream.use { it.readBytes() }
+                } finally { connection.disconnect() }
+            }
+            else -> throw IllegalStateException("Unsupported generated image format.")
+        }
+        if (bytes.isEmpty()) throw IllegalStateException("Downloaded image is empty.")
+        val fileName = "CLOSE_AI_${System.currentTimeMillis()}.png"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CLOSE AI")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create a gallery image.")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Could not write the image to your gallery.")
+                val completed = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                context.contentResolver.update(uri, completed, null, null)
+                uri
+            } catch (error: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                throw error
+            }
+        } else {
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: throw IllegalStateException("The generated file is not a valid image.")
+            val saved = MediaStore.Images.Media.insertImage(context.contentResolver, bitmap, fileName, "Created with CLOSE AI")
+                ?: throw IllegalStateException("Could not save the image. Check storage permission.")
+            Uri.parse(saved)
+        }
     }
 
     // ✦ استخراج رابط الصورة أو بياناتها من استجابة NanoBanana.

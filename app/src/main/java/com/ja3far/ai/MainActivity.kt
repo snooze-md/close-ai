@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -941,6 +942,8 @@ private fun ImageStudioPage(
     onSave: () -> Unit,
     onShare: () -> Unit
 ) {
+    var resultLoading by remember(result) { mutableStateOf(result != null) }
+    var resultLoadError by remember(result) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 20.dp)) {
         Text("Image Studio", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Text("Describe, transform and create with your images.", color = SubText, fontSize = 13.sp)
@@ -1025,7 +1028,26 @@ private fun ImageStudioPage(
             Spacer(Modifier.height(22.dp))
             Text("YOUR RESULT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(8.dp))
-            AsyncImage(model = result, contentDescription = "AI generated image", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)))
+            AsyncImage(
+                model = result,
+                contentDescription = "AI generated image",
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)),
+                onState = { state ->
+                    resultLoading = state is AsyncImagePainter.State.Loading
+                    resultLoadError = state is AsyncImagePainter.State.Error
+                }
+            )
+            if (resultLoading) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Loading generated image...", color = SubText, fontSize = 12.sp)
+                }
+            }
+            if (resultLoadError) {
+                Text("The image URL could not be loaded. Check your connection and retry.", color = Color(0xFFB3261E), fontSize = 12.sp)
+                TextButton(onClick = onRetry) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(5.dp)); Text("Retry image") }
+            }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {

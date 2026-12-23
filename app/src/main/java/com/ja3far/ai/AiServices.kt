@@ -150,7 +150,7 @@ object CloseAiServices {
     suspend fun voiceChat(prompt: String, voice: String = "722523118ee94709b661502c76b016b7", lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
         val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally and concisely in language code " + lang + ".\nUser: " + prompt
         val query = "prompt=" + URLEncoder.encode(closeAiPrompt, "UTF-8") + "&model=Copilot"
-        val chatRaw = getText(FAST_CHAT_URL + "?" + query, 90000)
+        val chatRaw = runInterruptible { getText(FAST_CHAT_URL + "?" + query, 90000) }
         val chatJson = try { JSONObject(chatRaw) } catch (_: Exception) { JSONObject().put("reply", chatRaw) }
         if (chatJson.has("success") && !chatJson.optBoolean("success", true)) {
             throw IllegalStateException(chatJson.optString("message", chatJson.optString("error", "Copilot voice chat failed")))
@@ -167,7 +167,7 @@ object CloseAiServices {
         val query = listOf(
             "text" to text, "voiceId" to voiceId, "speed" to speed, "temperature" to temperature
         ).joinToString("&") { it.first + "=" + URLEncoder.encode(it.second, "UTF-8") }
-        val raw = getText(ANIME_TTS_URL + "?" + query, 120000)
+        val raw = runInterruptible { getText(ANIME_TTS_URL + "?" + query, 120000) }
         val json = try { JSONObject(raw) } catch (_: Exception) {
             val direct = raw.trim()
             if (direct.startsWith("http://") || direct.startsWith("https://")) return direct

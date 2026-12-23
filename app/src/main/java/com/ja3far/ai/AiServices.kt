@@ -149,7 +149,7 @@ object CloseAiServices {
 
     // ✦ محادثة الصوت تستخدم Copilot ثم تولّد الرد بصوت المستخدم المختار. //
     suspend fun voiceChat(prompt: String, voice: String, lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
-        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally and concisely in the user's language.\nUser: " + prompt
+        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally and concisely in language code " + lang + ".\nUser: " + prompt
         val query = "prompt=" + URLEncoder.encode(closeAiPrompt, "UTF-8") + "&model=Copilot"
         val chatRaw = getText(FAST_CHAT_URL + "?" + query, 90000)
         val chatJson = try { JSONObject(chatRaw) } catch (_: Exception) { JSONObject().put("reply", chatRaw) }

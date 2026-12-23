@@ -399,7 +399,6 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     }
                 })
                 voiceError = ""
-                voiceReply = ""
                 voiceMode = true
                 recognizer.startListening(intent)
             } catch (e: Exception) {

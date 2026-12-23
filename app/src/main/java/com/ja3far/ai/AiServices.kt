@@ -25,46 +25,138 @@ import java.net.URLEncoder
 // ║  https://whatsapp.com/channel/0029Vb7s0xvGJP8DmjzHGb2L          ║
 // ╚══════════════════════════════════════════════════════════════════╝
 
-data class NezukoVoiceResult(val reply: String, val audioUrl: String)
+data class NezukoVoiceResult(val reply: String, val audioUrl: String)\ndata class NezukoVoice(val id: String, val name: String, val language: String, val category: String, val gender: String, val description: String = "")
 data class NezukoImageResult(val imageUri: String, val description: String)
 data class EditedImage(val imageUri: String, val description: String)
 
 object CloseAiServices {
     @Volatile private var activePlayer: MediaPlayer? = null
 
-    private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"
+    private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"\n    private const val DEEPSEEK_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/deepseek-chat"\n    private const val HUMAN_VOICE_LIST_URL = "https://api.nezuko-wa.web.id/api/ai/human-voice-list"\n    private const val ANIME_TTS_URL = "https://api.nezuko-wa.web.id/api/ai/anime-tts"
     private const val VOICE_TO_TEXT_URL = "https://api.nezuko-wa.web.id/api/tools/voice-to-text"
     private const val IMAGE_CREATE_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-Create-images"
     private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/ai-image-edit"
     private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
     private const val VOICE_URL = "https://api.nezuko-wa.web.id/api/ai/voice-chat"
 
-    // ✦ ربط محادثات CLOSE AI بموديل Claude عبر Nezuko Fast Chat API. //
+    // ✦ محادثات CLOSE AI النصية عبر DeepSeek Chat API باستخدام سجل الرسائل الحقيقي. //
     suspend fun deepSeekChat(prompt: String, history: List<JSONObject> = emptyList()): String = withContext(Dispatchers.IO) {
-        val contextPrompt = buildString {
-            history.filter { it.optString("role") == "system" }.forEach { item ->
-                val content = item.optString("content")
-                if (content.isNotBlank()) append("system: ").append(content.take(4000)).append("\\n")
+        val messages = JSONArray()
+        history.filter { it.optString("role") == "system" }.take(2).forEach { messages.put(JSONObject(it.toString())) }
+        history.filter { it.optString("role") != "system" }.takeLast(18).forEach { item ->
+            val role = item.optString("role", "user")
+            val content = item.optString("content")
+            if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+                messages.put(JSONObject().put("role", role).put("content", content.take(6000)))
             }
-            history.filter { it.optString("role") != "system" }.takeLast(12).forEach { item ->
-                val role = item.optString("role", "user")
-                val content = item.optString("content")
-                if (content.isNotBlank()) append(role).append(": ").append(content.take(2500)).append("\\n")
-            }
-            append("user: ").append(prompt)
-        }.takeLast(18000)
-        val query = "prompt=" + URLEncoder.encode(contextPrompt, "UTF-8") + "&model=claude"
-        val raw = runInterruptible { getText(FAST_CHAT_URL + "?" + query, 90000) }
+        }
+        // ✦ نضيف السؤال الحالي فقط إذا لم يكن موجوداً في آخر رسالة. //
+        val last = if (messages.length() > 0) messages.optJSONObject(messages.length() - 1) else null
+        if (last?.optString("role") != "user" || last.optString("content") != prompt) {
+            messages.put(JSONObject().put("role", "user").put("content", prompt))
+        }
+        val body = JSONObject()
+            .put("messages", messages)
+            .put("temperature", 0.7)
+            .put("max_tokens", 2048)
+        val raw = runInterruptible { postJson(DEEPSEEK_CHAT_URL, body.toString()) }
         val json = try { JSONObject(raw) } catch (_: Exception) {
             return@withContext raw.trim().takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("Claude API returned an empty response.")
+                ?: throw IllegalStateException("DeepSeek API returned an empty response.")
         }
         if (json.has("success") && !json.optBoolean("success", true)) {
-            throw IllegalStateException(json.optString("message", json.optString("error", "Claude API request failed")))
+            throw IllegalStateException(json.optString("message", json.optString("error", "DeepSeek API request failed")))
         }
-        findString(json, listOf("reply", "response", "answer", "result", "text", "content", "message"))
-            .takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Claude API returned no text: " + raw.take(400))
+        val direct = findString(json, listOf("reply", "response", "answer", "result", "text", "content", "message"))
+        val choice = json.optJSONArray("choices")?.optJSONObject(0)
+        val message = choice?.optJSONObject("message")?.optString("content").orEmpty()
+        (message.ifBlank { direct }).takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("DeepSeek API returned no text: " + raw.take(400))
+    }
+
+    // ✦ قائمة الأصوات من human-voice-list مع دعم البحث والفلاتر والصفحات. //
+    suspend fun humanVoiceList(
+        query: String = "", lang: String = "", category: String = "",
+        gender: String = "", sort: String = "", page: Int = 1, limit: Int = 30
+    ): List<NezukoVoice> = withContext(Dispatchers.IO) {
+        val params = listOf(
+            "q" to query, "lang" to lang, "category" to category,
+            "gender" to gender, "sort" to sort, "page" to page.toString(), "limit" to limit.toString()
+        ).filter { it.second.isNotBlank() }
+            .joinToString("&") { it.first + "=" + URLEncoder.encode(it.second, "UTF-8") }
+        val raw = runInterruptible { getText(HUMAN_VOICE_LIST_URL + "?" + params, 45000) }
+        val root = JSONObject(raw)
+        if (root.has("success") && !root.optBoolean("success", true)) {
+            throw IllegalStateException(root.optString("message", "Unable to load voice catalogue."))
+        }
+        val array = findVoiceArray(root)
+            ?: throw IllegalStateException("Voice catalogue response did not contain a voices list.")
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = firstValue(item, listOf("voiceId", "voice_id", "id", "key"))
+                if (id.isBlank()) continue
+                add(NezukoVoice(
+                    id = id,
+                    name = firstValue(item, listOf("name", "title", "displayName")).ifBlank { id },
+                    language = firstValue(item, listOf("language", "lang", "locale")),
+                    category = firstValue(item, listOf("category", "type")),
+                    gender = firstValue(item, listOf("gender")),
+                    description = firstValue(item, listOf("description", "details"))
+                ))
+            }
+        }
+    }
+
+    // ✦ البحث عن مصفوفة الأصوات حتى لو كانت داخل data أو result. //
+    private fun findVoiceArray(value: Any?): JSONArray? {
+        if (value is JSONObject) {
+            listOf("voices", "items", "results").forEach { key ->
+                value.optJSONArray(key)?.let { return it }
+            }
+            listOf("data", "result", "payload").forEach { key ->
+                findVoiceArray(value.opt(key))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun firstValue(item: JSONObject, keys: List<String>): String =
+        keys.firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() && it != "null" } }.orEmpty()
+
+    // ✦ محادثة الصوت تستخدم Copilot ثم تولّد الرد بصوت المستخدم المختار. //
+    suspend fun voiceChat(prompt: String, voice: String, lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
+        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally and concisely in the user's language.\\nUser: " + prompt
+        val query = "prompt=" + URLEncoder.encode(closeAiPrompt, "UTF-8") + "&model=Copilot"
+        val chatRaw = getText(FAST_CHAT_URL + "?" + query, 90000)
+        val chatJson = try { JSONObject(chatRaw) } catch (_: Exception) { JSONObject().put("reply", chatRaw) }
+        if (chatJson.has("success") && !chatJson.optBoolean("success", true)) {
+            throw IllegalStateException(chatJson.optString("message", chatJson.optString("error", "Copilot voice chat failed")))
+        }
+        val reply = findString(chatJson, listOf("reply", "response", "answer", "result", "text", "content", "message"))
+            .ifBlank { chatRaw.trim() }
+        if (reply.isBlank()) throw IllegalStateException("Copilot returned an empty reply.")
+        val audioUrl = animeTts(reply, voice, speed, "0.7")
+        NezukoVoiceResult(reply, audioUrl)
+    }
+
+    // ✦ تحويل نص رد CLOSE AI إلى ملف صوتي عبر Anime TTS. //
+    private suspend fun animeTts(text: String, voiceId: String, speed: String, temperature: String): String {
+        val query = listOf(
+            "text" to text, "voiceId" to voiceId, "speed" to speed, "temperature" to temperature
+        ).joinToString("&") { it.first + "=" + URLEncoder.encode(it.second, "UTF-8") }
+        val raw = getText(ANIME_TTS_URL + "?" + query, 120000)
+        val json = try { JSONObject(raw) } catch (_: Exception) {
+            val direct = raw.trim()
+            if (direct.startsWith("http://") || direct.startsWith("https://")) return direct
+            throw IllegalStateException("Anime TTS returned an unsupported response: " + direct.take(300))
+        }
+        if (json.has("success") && !json.optBoolean("success", true)) {
+            throw IllegalStateException(json.optString("message", json.optString("error", "Text-to-speech failed")))
+        }
+        val audio = findString(json, listOf("audio_url", "audioUrl", "url", "audio", "file", "download_url", "downloadUrl"))
+        if (audio.isBlank()) throw IllegalStateException("Anime TTS returned no audio URL: " + raw.take(350))
+        audio
     }
 
     // ✦ تحويل التسجيل الصوتي إلى نص عبر Nezuko Voice-to-Text.

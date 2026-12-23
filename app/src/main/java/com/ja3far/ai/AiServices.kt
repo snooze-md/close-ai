@@ -115,7 +115,7 @@ object CloseAiServices {
     // ✦ البحث عن مصفوفة الأصوات حتى لو كانت داخل data أو result. //
     private fun findVoiceArray(value: Any?): JSONArray? {
         if (value is JSONObject) {
-            listOf("voices", "items", "results").forEach { key ->
+            listOf("voices", "items", "results", "data").forEach { key ->
                 value.optJSONArray(key)?.let { return it }
             }
             listOf("data", "result", "payload").forEach { key ->
@@ -158,7 +158,7 @@ object CloseAiServices {
         if (json.has("success") && !json.optBoolean("success", true)) {
             throw IllegalStateException(json.optString("message", json.optString("error", "Text-to-speech failed")))
         }
-        val audio = findString(json, listOf("audio_url", "audioUrl", "url", "audio", "file", "download_url", "downloadUrl"))
+        val audio = findString(json, listOf("audio_url", "audioUrl", "url", "audio", "audio_base64", "audioBase64", "base64", "data", "file", "download_url", "downloadUrl"))
         if (audio.isBlank()) throw IllegalStateException("Anime TTS returned no audio data: " + raw.take(350))
         return when {
             audio.startsWith("http://") || audio.startsWith("https://") || audio.startsWith("data:audio/") -> audio

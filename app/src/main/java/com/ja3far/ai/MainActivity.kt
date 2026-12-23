@@ -421,17 +421,22 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     val stopVoiceChat: () -> Unit = {
-        voiceSessionActive = false
-        if (voiceSpeaking) CloseAiServices.stopAudio()
-        voiceJob?.cancel()
-        voiceJob = null
-        val recorder = voiceRecorder
-        try { recorder?.stop() } catch (_: Exception) { }
-        try { recorder?.release() } catch (_: Exception) { }
-        voiceRecorder = null
-        voiceMode = false
-        voiceSpeaking = false
-        voiceBusy = false
+        // ✦ الضغط أثناء الاستماع يرسل التسجيل الحالي؛ الضغط أثناء الرد ينهي الجلسة. //
+        if (voiceMode) {
+            stopVoiceCapture()
+        } else {
+            voiceSessionActive = false
+            if (voiceSpeaking) CloseAiServices.stopAudio()
+            voiceJob?.cancel()
+            voiceJob = null
+            val recorder = voiceRecorder
+            try { recorder?.stop() } catch (_: Exception) { }
+            try { recorder?.release() } catch (_: Exception) { }
+            voiceRecorder = null
+            voiceMode = false
+            voiceSpeaking = false
+            voiceBusy = false
+        }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1393,7 +1398,6 @@ private fun SettingsPage(
     }
 }
 
-@Composable
 @Composable
 private fun VoicePicker(voices: List<NezukoVoice>, selectedVoiceId: String, onVoice: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }

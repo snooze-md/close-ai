@@ -156,7 +156,7 @@ object CloseAiServices {
         if (chatJson.has("success") && !chatJson.optBoolean("success", true)) {
             throw IllegalStateException(chatJson.optString("message", chatJson.optString("error", "Copilot voice chat failed")))
         }
-        val reply = findString(chatJson, listOf("reply", "response", "answer", "result", "text", "content", "message"))
+        val reply = findString(chatJson, listOf("reply", "response", "answer", "result", "text", "content", "message", "data"))
             .ifBlank { chatRaw.trim() }
         if (reply.isBlank()) throw IllegalStateException("Copilot returned an empty reply.")
         val audioUrl = animeTts(reply, voice, speed, "0.7")

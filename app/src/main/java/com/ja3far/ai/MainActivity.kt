@@ -1236,7 +1236,7 @@ private fun VoiceChatPage(
             }
             Spacer(Modifier.height(13.dp))
             Box(Modifier.size(66.dp).clip(CircleShape).background(Dark)
-                .clickable(enabled = !busy || speaking, onClick = { if (listening || speaking) onStop() else onSpeak() }), Alignment.Center) {
+                .clickable(onClick = { if (listening || speaking || busy) onStop() else onSpeak() }), Alignment.Center) {
                 if (busy && !speaking) CircularProgressIndicator(Modifier.size(25.dp), color = OnDark, strokeWidth = 2.dp)
                 else Icon(if (listening || speaking) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (listening || speaking) "Stop voice" else "Start voice chat", tint = OnDark, modifier = Modifier.size(29.dp))
             }

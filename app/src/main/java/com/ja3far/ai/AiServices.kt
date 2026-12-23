@@ -160,7 +160,7 @@ object CloseAiServices {
         }
         val audio = findString(json, listOf("audio_url", "audioUrl", "url", "audio", "file", "download_url", "downloadUrl"))
         if (audio.isBlank()) throw IllegalStateException("Anime TTS returned no audio data: " + raw.take(350))
-        when {
+        return when {
             audio.startsWith("http://") || audio.startsWith("https://") || audio.startsWith("data:audio/") -> audio
             audio.length > 256 && audio.matches(Regex("[A-Za-z0-9+/=\\r\\n]+")) -> "data:audio/mpeg;base64," + audio
             else -> throw IllegalStateException("Anime TTS returned an unsupported audio format.")

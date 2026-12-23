@@ -37,11 +37,9 @@ object CloseAiServices {
     private const val DEEPSEEK_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/deepseek-chat"
     private const val HUMAN_VOICE_LIST_URL = "https://api.nezuko-wa.web.id/api/ai/human-voice-list"
     private const val ANIME_TTS_URL = "https://api.nezuko-wa.web.id/api/ai/anime-tts"
-    private const val VOICE_TO_TEXT_URL = "https://api.nezuko-wa.web.id/api/tools/voice-to-text"
     private const val IMAGE_CREATE_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-Create-images"
     private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/ai-image-edit"
     private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
-    private const val VOICE_URL = "https://api.nezuko-wa.web.id/api/ai/voice-chat"
 
     // ✦ محادثات CLOSE AI النصية عبر DeepSeek Chat API باستخدام سجل الرسائل الحقيقي. //
     suspend fun deepSeekChat(prompt: String, history: List<JSONObject> = emptyList()): String = withContext(Dispatchers.IO) {
@@ -184,26 +182,6 @@ object CloseAiServices {
             audio.length > 256 && audio.matches(Regex("[A-Za-z0-9+/=\\r\\n]+")) -> "data:audio/mpeg;base64," + audio
             else -> throw IllegalStateException("Anime TTS returned an unsupported audio format.")
         }
-    }
-
-    // ✦ تحويل التسجيل الصوتي إلى نص عبر Nezuko Voice-to-Text.
-    suspend fun voiceToText(bytes: ByteArray, mimeType: String, fileName: String, language: String): String = withContext(Dispatchers.IO) {
-        val uploadName = if (fileName.contains(".")) fileName else fileName + "." + extensionFor(mimeType)
-        val parts = mutableListOf(MultipartPart("file", uploadName, mimeType, bytes))
-        if (language.isNotBlank() && language != "auto") {
-            parts.add(MultipartPart("language", null, null, language.toByteArray(Charsets.UTF_8)))
-        }
-        val raw = postMultipart(VOICE_TO_TEXT_URL, parts)
-        val json = try { JSONObject(raw) } catch (_: Exception) {
-            return@withContext raw.trim().takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("Voice-to-text returned an empty response.")
-        }
-        if (json.has("success") && !json.optBoolean("success", true)) {
-            throw IllegalStateException(json.optString("message", json.optString("error", "Voice transcription failed")))
-        }
-        findString(json, listOf("text", "transcript", "transcription", "result", "reply"))
-            .takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Voice API returned no transcript: " + raw.take(400))
     }
 
     suspend fun imageToPrompt(bytes: ByteArray, mimeType: String, fileName: String): String = withContext(Dispatchers.IO) {

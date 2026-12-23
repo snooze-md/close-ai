@@ -10,6 +10,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.content.Intent
 import android.os.Bundle
@@ -305,39 +307,114 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         studioResult = null
         studioError = ""
     }
-    var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var voiceRecordingFile by remember { mutableStateOf<File?>(null) }
+    // ✦ محرك الاستماع المستمر من Android SpeechRecognizer. //
+    val speechRecognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+    DisposableEffect(speechRecognizer) {
+        onDispose { try { speechRecognizer?.destroy() } catch (_: Exception) { } }
+    }
 
-    // ✦ بدء تسجيل صوت المستخدم محلياً تمهيداً لإرساله إلى Voice-to-Text API.
-    val beginVoiceRecording: () -> Unit = {
-        try {
-            val file = File(context.cacheDir, "close_ai_voice_${System.currentTimeMillis()}.m4a")
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            recorder.setAudioEncodingBitRate(128000)
-            recorder.setAudioSamplingRate(44100)
-            recorder.setOutputFile(file.absolutePath)
-            recorder.prepare()
-            recorder.start()
-            voiceRecorder = recorder
-            voiceRecordingFile = file
-            voiceMode = true
-            voiceSessionActive = true
-            voiceError = ""
-            voiceReply = ""
-        } catch (e: Exception) {
+    lateinit var listenAgain: () -> Unit
+    listenAgain = {
+        val recognizer = speechRecognizer
+        if (recognizer == null) {
+            voiceSessionActive = false
             voiceMode = false
-            voiceError = "تعذر بدء التسجيل: ${e.message ?: "تحقق من صلاحية الميكروفون."}"
-            try { voiceRecorder?.release() } catch (_: Exception) { }
-            voiceRecorder = null
+            voiceError = "Speech recognition is not available on this device."
+        } else if (voiceSessionActive && page == MenuPage.VOICE_CHAT) {
+            try {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    when (voiceLanguage) {
+                        "ar" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA")
+                        "en" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+                        "fr" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+                        "es" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                    }
+                }
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        voiceMode = true
+                        voiceBusy = false
+                        voiceError = ""
+                    }
+                    override fun onBeginningOfSpeech() { voiceMode = true }
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() { voiceMode = false; voiceBusy = true }
+                    override fun onError(error: Int) {
+                        voiceMode = false
+                        if (voiceSessionActive) {
+                            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                                scope.launch { delay(500); listenAgain() }
+                            } else {
+                                voiceSessionActive = false
+                                voiceBusy = false
+                                voiceError = "Speech recognition failed (code $error). Please try again."
+                            }
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        if (partial.isNotBlank()) voiceReply = partial
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                    override fun onResults(results: Bundle?) {
+                        val transcript = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                        voiceMode = false
+                        if (transcript.isBlank()) {
+                            voiceBusy = false
+                            if (voiceSessionActive) scope.launch { delay(350); listenAgain() }
+                            return
+                        }
+                        voiceReply = transcript
+                        if (transcript.lowercase() in listOf("stop", "stop listening", "goodbye", "توقف", "وقف", "صافي", "حبس")) {
+                            voiceSessionActive = false
+                            voiceBusy = false
+                            voiceError = "Voice chat stopped."
+                            return
+                        }
+                        voiceJob = scope.launch {
+                            try {
+                                voiceBusy = true
+                                val answer = CloseAiServices.voiceChat(transcript, selectedVoiceId, detectVoiceLanguage(transcript, voiceLanguage), "1")
+                                voiceReply = answer.reply
+                                voiceSpeaking = true
+                                CloseAiServices.playAudio(answer.audioUrl)
+                            } catch (e: Exception) {
+                                if (e !is CancellationException) voiceError = e.message ?: "Voice processing failed. Please try again."
+                            } finally {
+                                voiceBusy = false
+                                voiceSpeaking = false
+                                // ✦ بعد انتهاء الرد يرجع التطبيق يستمع تلقائياً. //
+                                if (voiceSessionActive && page == MenuPage.VOICE_CHAT) {
+                                    delay(500)
+                                    listenAgain()
+                                }
+                            }
+                        }
+                    }
+                })
+                voiceError = ""
+                voiceReply = ""
+                voiceMode = true
+                recognizer.startListening(intent)
+            } catch (e: Exception) {
+                voiceSessionActive = false
+                voiceMode = false
+                voiceBusy = false
+                voiceError = e.message ?: "Could not start microphone."
+            }
         }
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) beginVoiceRecording()
+        if (granted) listenAgain()
         else {
+            voiceSessionActive = false
             voiceMode = false
             Toast.makeText(context, "خاصك تسمح باستعمال الميكروفون.", Toast.LENGTH_LONG).show()
         }
@@ -346,55 +423,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     val startVoiceCapture: () -> Unit = {
         voiceSessionActive = true
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            beginVoiceRecording()
+            listenAgain()
         } else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
-    val stopVoiceCapture: () -> Unit = {
-        val recorder = voiceRecorder
-        val file = voiceRecordingFile
-        voiceMode = false
-        voiceBusy = true
-        try {
-            recorder?.stop()
-        } catch (_: Exception) {
-            voiceBusy = false
-            voiceError = "التسجيل قصير بزاف أو ما تسجّلش بشكل صحيح. عاود المحاولة."
-        } finally {
-            try { recorder?.reset() } catch (_: Exception) { }
-            try { recorder?.release() } catch (_: Exception) { }
-            voiceRecorder = null
-        }
-        if (file != null && file.exists() && file.length() > 0L) {
-            voiceJob = scope.launch {
-                try {
-                    val language = if (voiceLanguage == "auto") "" else voiceLanguage
-                    val transcript = CloseAiServices.voiceToText(file.readBytes(), "audio/mp4", file.name, language)
-                    voiceReply = transcript
-                    // ✦ أمر الإيقاف الصوتي ينهي الجلسة بدون إرسال طلب جديد. //
-                    if (transcript.trim().lowercase() in listOf("stop", "stop listening", "goodbye", "توقف", "وقف", "صافي", "حبس")) {
-                        voiceSessionActive = false
-                        voiceError = "Voice chat stopped."
-                    } else {
-                        val answer = CloseAiServices.voiceChat(transcript, selectedVoiceId, detectVoiceLanguage(transcript, voiceLanguage), "1")
-                        voiceReply = answer.reply
-                        voiceSpeaking = true
-                        CloseAiServices.playAudio(answer.audioUrl)
-                    }
-                } catch (e: Exception) {
-                    if (e !is CancellationException) voiceError = e.message ?: "Voice processing failed. Please try again."
-                } finally {
-                    voiceBusy = false
-                    voiceSpeaking = false
-                    try { file.delete() } catch (_: Exception) { }
-                    // ✦ نرجع نستمع تلقائياً بعد الرد ما دام المستخدم ما وقفش الجلسة. //
-                    if (voiceSessionActive) { delay(450); if (voiceSessionActive && page == MenuPage.VOICE_CHAT) beginVoiceRecording() }
-                }
-            }
-        } else {
-            voiceBusy = false
-            voiceError = "ما تسجّل حتى صوت. عاود المحاولة."
-        }
     }
 
     // ✦ JA3FAR DEVELOPER ✦ حفظ الصورة الناتجة مع طلب الصلاحية للأجهزة القديمة.
@@ -421,22 +451,15 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     val stopVoiceChat: () -> Unit = {
-        // ✦ الضغط أثناء الاستماع يرسل التسجيل الحالي؛ الضغط أثناء الرد ينهي الجلسة. //
-        if (voiceMode) {
-            stopVoiceCapture()
-        } else {
-            voiceSessionActive = false
-            if (voiceSpeaking) CloseAiServices.stopAudio()
-            voiceJob?.cancel()
-            voiceJob = null
-            val recorder = voiceRecorder
-            try { recorder?.stop() } catch (_: Exception) { }
-            try { recorder?.release() } catch (_: Exception) { }
-            voiceRecorder = null
-            voiceMode = false
-            voiceSpeaking = false
-            voiceBusy = false
-        }
+        // ✦ إيقاف الجلسة والاستماع والصوت الجاري فوراً. //
+        voiceSessionActive = false
+        try { speechRecognizer?.cancel() } catch (_: Exception) { }
+        if (voiceSpeaking) CloseAiServices.stopAudio()
+        voiceJob?.cancel()
+        voiceJob = null
+        voiceMode = false
+        voiceSpeaking = false
+        voiceBusy = false
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

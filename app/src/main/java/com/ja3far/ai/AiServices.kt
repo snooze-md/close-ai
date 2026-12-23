@@ -25,14 +25,18 @@ import java.net.URLEncoder
 // ║  https://whatsapp.com/channel/0029Vb7s0xvGJP8DmjzHGb2L          ║
 // ╚══════════════════════════════════════════════════════════════════╝
 
-data class NezukoVoiceResult(val reply: String, val audioUrl: String)\ndata class NezukoVoice(val id: String, val name: String, val language: String, val category: String, val gender: String, val description: String = "")
+data class NezukoVoiceResult(val reply: String, val audioUrl: String)
+data class NezukoVoice(val id: String, val name: String, val language: String, val category: String, val gender: String, val description: String = "")
 data class NezukoImageResult(val imageUri: String, val description: String)
 data class EditedImage(val imageUri: String, val description: String)
 
 object CloseAiServices {
     @Volatile private var activePlayer: MediaPlayer? = null
 
-    private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"\n    private const val DEEPSEEK_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/deepseek-chat"\n    private const val HUMAN_VOICE_LIST_URL = "https://api.nezuko-wa.web.id/api/ai/human-voice-list"\n    private const val ANIME_TTS_URL = "https://api.nezuko-wa.web.id/api/ai/anime-tts"
+    private const val FAST_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/fast-chat"
+    private const val DEEPSEEK_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/deepseek-chat"
+    private const val HUMAN_VOICE_LIST_URL = "https://api.nezuko-wa.web.id/api/ai/human-voice-list"
+    private const val ANIME_TTS_URL = "https://api.nezuko-wa.web.id/api/ai/anime-tts"
     private const val VOICE_TO_TEXT_URL = "https://api.nezuko-wa.web.id/api/tools/voice-to-text"
     private const val IMAGE_CREATE_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-Create-images"
     private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/ai-image-edit"

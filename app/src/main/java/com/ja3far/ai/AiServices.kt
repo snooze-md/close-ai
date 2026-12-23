@@ -37,6 +37,7 @@ object CloseAiServices {
     private const val DEEPSEEK_CHAT_URL = "https://api.nezuko-wa.web.id/api/ai/deepseek-chat"
     private const val HUMAN_VOICE_LIST_URL = "https://api.nezuko-wa.web.id/api/ai/human-voice-list"
     private const val ANIME_TTS_URL = "https://api.nezuko-wa.web.id/api/ai/anime-tts"
+    private const val VOICE_TO_TEXT_URL = "https://api.nezuko-wa.web.id/api/tools/voice-to-text"
     private const val IMAGE_CREATE_URL = "https://api.nezuko-wa.web.id/api/aiimg/nanobanana-Create-images"
     private const val IMAGE_EDIT_URL = "https://api.nezuko-wa.web.id/api/aiimg/ai-image-edit"
     private const val IMAGE_PROMPT_URL = "https://api.nezuko-wa.web.id/api/ai/image-to-prompt"
@@ -146,7 +147,7 @@ object CloseAiServices {
         keys.firstNotNullOfOrNull { key -> item.optString(key).takeIf { it.isNotBlank() && it != "null" } }.orEmpty()
 
     // ✦ محادثة الصوت تستخدم Copilot ثم تولّد الرد بصوت المستخدم المختار. //
-    suspend fun voiceChat(prompt: String, voice: String, lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
+    suspend fun voiceChat(prompt: String, voice: String = "722523118ee94709b661502c76b016b7", lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
         val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally and concisely in language code " + lang + ".\nUser: " + prompt
         val query = "prompt=" + URLEncoder.encode(closeAiPrompt, "UTF-8") + "&model=Copilot"
         val chatRaw = getText(FAST_CHAT_URL + "?" + query, 90000)
@@ -182,6 +183,26 @@ object CloseAiServices {
             audio.length > 256 && audio.matches(Regex("[A-Za-z0-9+/=\\r\\n]+")) -> "data:audio/mpeg;base64," + audio
             else -> throw IllegalStateException("Anime TTS returned an unsupported audio format.")
         }
+    }
+
+    // ✦ الحفاظ على دالة تحويل التسجيل إلى نص للتوافق مع أي شاشة أو تدفق قديم. //
+    suspend fun voiceToText(bytes: ByteArray, mimeType: String, fileName: String, language: String): String = withContext(Dispatchers.IO) {
+        val uploadName = if (fileName.contains(".")) fileName else fileName + "." + extensionFor(mimeType)
+        val parts = mutableListOf(MultipartPart("file", uploadName, mimeType, bytes))
+        if (language.isNotBlank() && language != "auto") {
+            parts.add(MultipartPart("language", null, null, language.toByteArray(Charsets.UTF_8)))
+        }
+        val raw = postMultipart(VOICE_TO_TEXT_URL, parts)
+        val json = try { JSONObject(raw) } catch (_: Exception) {
+            return@withContext raw.trim().takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Voice transcription returned an empty response.")
+        }
+        if (json.has("success") && !json.optBoolean("success", true)) {
+            throw IllegalStateException(json.optString("message", json.optString("error", "Voice transcription failed")))
+        }
+        findString(json, listOf("text", "transcript", "transcription", "result", "reply"))
+            .takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Voice API returned no transcript: " + raw.take(400))
     }
 
     suspend fun imageToPrompt(bytes: ByteArray, mimeType: String, fileName: String): String = withContext(Dispatchers.IO) {

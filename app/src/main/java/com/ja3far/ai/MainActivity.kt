@@ -470,7 +470,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         if (page == MenuPage.VOICE_CHAT || page == MenuPage.SETTINGS) {
             try {
                 val loaded = CloseAiServices.humanVoiceList(page = 1, limit = 50)
-                if (loaded.isNotEmpty()) voiceOptions = loaded
+                if (loaded.isNotEmpty()) voiceOptions = (loaded + NezukoVoice("722523118ee94709b661502c76b016b7", "Adam", "en", "Fictional", "Male")).distinctBy { it.id }
             } catch (_: Exception) { /* ✦ نخلي الصوت الافتراضي متاح حتى لو تعذر تحميل القائمة. */ }
         }
         if (page == MenuPage.VOICE_CHAT && !prefs.getBoolean("voice_setup_complete", false)) showVoiceSetup = true

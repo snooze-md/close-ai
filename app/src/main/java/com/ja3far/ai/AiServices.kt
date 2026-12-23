@@ -71,7 +71,7 @@ object CloseAiServices {
         if (json.has("success") && !json.optBoolean("success", true)) {
             throw IllegalStateException(json.optString("message", json.optString("error", "DeepSeek API request failed")))
         }
-        val direct = findString(json, listOf("reply", "response", "answer", "result", "text", "content", "message"))
+        val direct = findString(json, listOf("reply", "response", "answer", "result", "text", "content", "message", "data"))
         val choice = json.optJSONArray("choices")?.optJSONObject(0)
         val message = choice?.optJSONObject("message")?.optString("content").orEmpty()
         (message.ifBlank { direct }).takeIf { it.isNotBlank() }

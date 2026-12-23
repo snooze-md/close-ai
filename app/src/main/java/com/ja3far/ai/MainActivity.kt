@@ -518,6 +518,18 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     Column(Modifier.fillMaxSize().background(AppBg).imePadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+        if (showVoiceSetup) {
+            AlertDialog(
+                onDismissRequest = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() },
+                title = { Text("Choose your voice") },
+                text = { Column {
+                    Text("Select the voice CLOSE AI will use in Voice Chat.", color = SubText, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    VoicePicker(voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() })
+                } },
+                confirmButton = { TextButton(onClick = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() }) { Text("Continue") } }
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(CircleShape).background(Soft).clickable { showMenu = !showMenu }, Alignment.Center) {
@@ -527,20 +539,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             Column(Modifier.weight(1f)) {
                 Text("CLOSE AI", color = MainText, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
                 Text(
-                    if (showVoiceSetup) {
-        AlertDialog(
-            onDismissRequest = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() },
-            title = { Text("Choose your voice") },
-            text = { Column {
-                Text("Select the voice CLOSE AI will use in Voice Chat.", color = SubText, fontSize = 13.sp)
-                Spacer(Modifier.height(12.dp))
-                VoicePicker(voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() })
-            } },
-            confirmButton = { TextButton(onClick = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() }) { Text("Continue") } }
-        )
-    }
-
-    when (page) {
+                    when (page) {
                         MenuPage.CHAT -> "Your AI assistant"
                         MenuPage.CONVERSATIONS -> "Conversations"
                         MenuPage.LIBRARY -> "Library"

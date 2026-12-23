@@ -315,7 +315,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         onDispose { try { speechRecognizer?.destroy() } catch (_: Exception) { } }
     }
 
-    lateinit var listenAgain: () -> Unit
+    var listenAgain: (() -> Unit)? = null
     listenAgain = {
         val recognizer = speechRecognizer
         if (recognizer == null) {
@@ -349,7 +349,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         voiceMode = false
                         if (voiceSessionActive) {
                             if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                                scope.launch { delay(500); listenAgain() }
+                                scope.launch { delay(500); listenAgain?.invoke() }
                             } else {
                                 voiceSessionActive = false
                                 voiceBusy = false
@@ -367,7 +367,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         voiceMode = false
                         if (transcript.isBlank()) {
                             voiceBusy = false
-                            if (voiceSessionActive) scope.launch { delay(350); listenAgain() }
+                            if (voiceSessionActive) scope.launch { delay(350); listenAgain?.invoke() }
                             return
                         }
                         voiceReply = transcript
@@ -392,7 +392,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 // ✦ بعد انتهاء الرد يرجع التطبيق يستمع تلقائياً. //
                                 if (voiceSessionActive && page == MenuPage.VOICE_CHAT) {
                                     delay(500)
-                                    listenAgain()
+                                    listenAgain?.invoke()
                                 }
                             }
                         }
@@ -412,7 +412,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) listenAgain()
+        if (granted) listenAgain?.invoke()
         else {
             voiceSessionActive = false
             voiceMode = false
@@ -423,7 +423,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     val startVoiceCapture: () -> Unit = {
         voiceSessionActive = true
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            listenAgain()
+            listenAgain?.invoke()
         } else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 

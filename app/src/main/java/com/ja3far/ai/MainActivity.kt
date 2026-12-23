@@ -1,7 +1,6 @@
 package com.ja3far.ai
 
 import android.Manifest
-import android.media.MediaRecorder
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -78,7 +77,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder

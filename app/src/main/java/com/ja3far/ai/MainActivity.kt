@@ -1207,7 +1207,7 @@ private fun VoiceChatPage(
             Spacer(Modifier.height(22.dp))
             Text(when { busy -> "CLOSE AI IS THINKING"; speaking -> "CLOSE AI IS SPEAKING"; listening -> "LISTENING TO YOU"; else -> "READY TO LISTEN" },
                 color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-            Text(when { busy -> "Preparing your voice response..."; speaking -> "Listen to the answer"; listening -> "Speak naturally, CLOSE AI is listening"; else -> "Tap the microphone and start talking" },
+            Text(when { busy -> "Preparing your voice response..."; speaking -> "Listen to the answer"; listening -> "Speak naturally. Say Stop to end the conversation."; else -> "Tap the microphone and start talking" },
                 color = SubText, fontSize = 12.sp)
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

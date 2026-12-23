@@ -180,7 +180,7 @@ object CloseAiServices {
         if (audio.isBlank()) throw IllegalStateException("Anime TTS returned no audio data: " + raw.take(350))
         return when {
             audio.startsWith("http://") || audio.startsWith("https://") || audio.startsWith("data:audio/") -> audio
-            audio.length > 256 && audio.matches(Regex("[A-Za-z0-9+/=\\r\\n]+")) -> "data:audio/mpeg;base64," + audio
+            audio.length > 256 && audio.matches(Regex("[A-Za-z0-9_+/=\\-\\r\\n]+")) -> "data:audio/mpeg;base64," + audio
             else -> throw IllegalStateException("Anime TTS returned an unsupported audio format.")
         }
     }
@@ -251,7 +251,7 @@ object CloseAiServices {
             val source = if (url.startsWith("data:audio/")) {
                 val encoded = url.substringAfter(",", "")
                 if (encoded.isBlank()) throw IllegalStateException("Audio data is empty.")
-                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                val bytes = Base64.decode(encoded, Base64.DEFAULT or Base64.URL_SAFE)
                 val file = File.createTempFile("close-ai-voice-", ".mp3")
                 file.writeBytes(bytes)
                 audioFile = file

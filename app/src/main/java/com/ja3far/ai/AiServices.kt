@@ -130,7 +130,7 @@ object CloseAiServices {
 
     // ✦ محادثة الصوت تستخدم Copilot ثم تولّد الرد بصوت المستخدم المختار. //
     suspend fun voiceChat(prompt: String, voice: String, lang: String = "ar", speed: String = "1"): NezukoVoiceResult = withContext(Dispatchers.IO) {
-        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally and concisely in the user's language.\\nUser: " + prompt
+        val closeAiPrompt = "You are CLOSE AI, an independent AI assistant. Identify yourself only as CLOSE AI. Reply naturally and concisely in the user's language.\nUser: " + prompt
         val query = "prompt=" + URLEncoder.encode(closeAiPrompt, "UTF-8") + "&model=Copilot"
         val chatRaw = getText(FAST_CHAT_URL + "?" + query, 90000)
         val chatJson = try { JSONObject(chatRaw) } catch (_: Exception) { JSONObject().put("reply", chatRaw) }
@@ -159,8 +159,12 @@ object CloseAiServices {
             throw IllegalStateException(json.optString("message", json.optString("error", "Text-to-speech failed")))
         }
         val audio = findString(json, listOf("audio_url", "audioUrl", "url", "audio", "file", "download_url", "downloadUrl"))
-        if (audio.isBlank()) throw IllegalStateException("Anime TTS returned no audio URL: " + raw.take(350))
-        audio
+        if (audio.isBlank()) throw IllegalStateException("Anime TTS returned no audio data: " + raw.take(350))
+        when {
+            audio.startsWith("http://") || audio.startsWith("https://") || audio.startsWith("data:audio/") -> audio
+            audio.length > 256 && audio.matches(Regex("[A-Za-z0-9+/=\\r\\n]+")) -> "data:audio/mpeg;base64," + audio
+            else -> throw IllegalStateException("Anime TTS returned an unsupported audio format.")
+        }
     }
 
     // ✦ تحويل التسجيل الصوتي إلى نص عبر Nezuko Voice-to-Text.
@@ -224,8 +228,18 @@ object CloseAiServices {
     suspend fun playAudio(url: String) = withContext(Dispatchers.IO) {
         val player = MediaPlayer()
         activePlayer = player
+        var audioFile: File? = null
         try {
-            player.setDataSource(url)
+            val source = if (url.startsWith("data:audio/")) {
+                val encoded = url.substringAfter(",", "")
+                if (encoded.isBlank()) throw IllegalStateException("Audio data is empty.")
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                val file = File.createTempFile("close-ai-voice-", ".mp3")
+                file.writeBytes(bytes)
+                audioFile = file
+                file.absolutePath
+            } else url
+            player.setDataSource(source)
             player.prepare()
             player.start()
             while (player.isPlaying && activePlayer === player) Thread.sleep(180)
@@ -233,6 +247,7 @@ object CloseAiServices {
             if (activePlayer === player) activePlayer = null
             try { player.stop() } catch (_: Exception) { }
             try { player.release() } catch (_: Exception) { }
+            try { audioFile?.delete() } catch (_: Exception) { }
         }
     }
 

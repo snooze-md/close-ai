@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- ✦ JA3FAR DEVELOPER ✦ صلاحية الميكروفون لتحويل الكلام إلى كتابة ✦ -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- ✦ JA3FAR DEVELOPER ✦ صلاحية حفظ الصور للأجهزة الأقدم من Android 10 ✦ -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"

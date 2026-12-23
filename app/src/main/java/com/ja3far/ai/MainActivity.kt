@@ -1,7 +1,6 @@
 package com.ja3far.ai
 
 import android.Manifest
-import android.media.MediaRecorder
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +9,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.content.Intent
 import android.os.Bundle
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -67,13 +69,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -87,10 +90,10 @@ import java.net.URLEncoder
 // ✦ ألوان CLOSE AI الأساسية: أبيض وأسود.
 private val closeAiDarkState = mutableStateOf(false)
 private val AppBg get() = if (closeAiDarkState.value) Color(0xFF101010) else Color.White
-private val MainText get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
-private val SubText get() = if (closeAiDarkState.value) Color(0xFFAAAAAA) else Color(0xFF777777)
-private val Soft get() = if (closeAiDarkState.value) Color(0xFF222222) else Color(0xFFF5F5F5)
-private val Line get() = if (closeAiDarkState.value) Color(0xFF333333) else Color(0xFFE9E9E9)
+internal val MainText get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
+internal val SubText get() = if (closeAiDarkState.value) Color(0xFFAAAAAA) else Color(0xFF777777)
+internal val Soft get() = if (closeAiDarkState.value) Color(0xFF222222) else Color(0xFFF5F5F5)
+internal val Line get() = if (closeAiDarkState.value) Color(0xFF333333) else Color(0xFFE9E9E9)
 private val Dark get() = if (closeAiDarkState.value) Color(0xFFF5F5F5) else Color(0xFF171717)
 private val CardBg get() = if (closeAiDarkState.value) Color(0xFF1A1A1A) else Color.White
 private val OnDark get() = if (closeAiDarkState.value) Color(0xFF111111) else Color.White
@@ -266,6 +269,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var studioExplanation by remember { mutableStateOf("") }
     var studioResult by remember { mutableStateOf<String?>(null) }
     var studioBusy by remember { mutableStateOf(false) }
+    var studioError by remember { mutableStateOf("") }
+    var studioLastOperation by remember { mutableStateOf("create") }
     var studioRatio by remember { mutableStateOf("1:1") }
     var voiceMode by remember { mutableStateOf(false) }
     var voiceBusy by remember { mutableStateOf(false) }
@@ -273,11 +278,18 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var voiceReply by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf("") }
     var voiceLanguage by remember { mutableStateOf("auto") }
+    var selectedVoiceId by remember { mutableStateOf(prefs.getString("voice_id", "722523118ee94709b661502c76b016b7") ?: "722523118ee94709b661502c76b016b7") }
+    var voiceOptions by remember { mutableStateOf(listOf(NezukoVoice("722523118ee94709b661502c76b016b7", "Adam", "en", "Fictional", "Male"))) }
+    var showVoiceSetup by remember { mutableStateOf(false) }
+    var voiceSessionActive by remember { mutableStateOf(false) }
+    var voiceJob by remember { mutableStateOf<Job?>(null) }
+    var voiceHistory by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var showMenu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(MenuPage.CHAT) }
     var searchText by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(loadChatHistory(prefs)) }
     var isLoading by remember { mutableStateOf(false) }
+    var chatJob by remember { mutableStateOf<Job?>(null) }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var enterToSend by remember { mutableStateOf(prefs.getBoolean("enter_send", true)) }
@@ -292,92 +304,183 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         studioDescription = ""
         studioExplanation = ""
         studioResult = null
+        studioError = ""
     }
-    var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var voiceRecordingFile by remember { mutableStateOf<File?>(null) }
+    // ✦ محرك الاستماع المستمر من Android SpeechRecognizer. //
+    val speechRecognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+    DisposableEffect(speechRecognizer) {
+        onDispose { try { speechRecognizer?.destroy() } catch (_: Exception) { } }
+    }
 
-    // ✦ بدء تسجيل صوت المستخدم محلياً تمهيداً لإرساله إلى Voice-to-Text API.
-    val beginVoiceRecording: () -> Unit = {
-        try {
-            val file = File(context.cacheDir, "close_ai_voice_${System.currentTimeMillis()}.m4a")
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            recorder.setAudioEncodingBitRate(128000)
-            recorder.setAudioSamplingRate(44100)
-            recorder.setOutputFile(file.absolutePath)
-            recorder.prepare()
-            recorder.start()
-            voiceRecorder = recorder
-            voiceRecordingFile = file
-            voiceMode = true
-            voiceError = ""
-            voiceReply = ""
-        } catch (e: Exception) {
+    var listenAgain: (() -> Unit)? = null
+    listenAgain = {
+        val recognizer = speechRecognizer
+        if (recognizer == null) {
+            voiceSessionActive = false
             voiceMode = false
-            voiceError = "تعذر بدء التسجيل: ${e.message ?: "تحقق من صلاحية الميكروفون."}"
-            try { voiceRecorder?.release() } catch (_: Exception) { }
-            voiceRecorder = null
+            voiceError = "Speech recognition is not available on this device."
+        } else if (voiceSessionActive && page == MenuPage.VOICE_CHAT) {
+            try {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    when (voiceLanguage) {
+                        "ar" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA")
+                        "en" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+                        "fr" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+                        "es" -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                    }
+                }
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        voiceMode = true
+                        voiceBusy = false
+                        voiceError = ""
+                    }
+                    override fun onBeginningOfSpeech() { voiceMode = true }
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() { voiceMode = false; voiceBusy = true }
+                    override fun onError(error: Int) {
+                        voiceMode = false
+                        if (voiceSessionActive) {
+                            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                                scope.launch { delay(500); listenAgain?.invoke() }
+                            } else {
+                                voiceSessionActive = false
+                                voiceBusy = false
+                                voiceError = "Speech recognition failed (code $error). Please try again."
+                            }
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        if (partial.isNotBlank()) voiceReply = partial
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                    override fun onResults(results: Bundle?) {
+                        val transcript = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                        voiceMode = false
+                        if (transcript.isBlank()) {
+                            voiceBusy = false
+                            if (voiceSessionActive) scope.launch { delay(350); listenAgain?.invoke() }
+                            return
+                        }
+                        voiceReply = transcript
+                        if (transcript.lowercase() in listOf("stop", "stop listening", "goodbye", "توقف", "وقف", "صافي", "حبس")) {
+                            voiceSessionActive = false
+                            voiceBusy = false
+                            voiceError = "Voice chat stopped."
+                            return
+                        }
+                        voiceJob = scope.launch {
+                            try {
+                                voiceBusy = true
+                                val voiceContext = buildString {
+                                    voiceHistory.takeLast(8).forEach { turn ->
+                                        append("User: ").append(turn.first).append("\nAssistant: ").append(turn.second).append("\n")
+                                    }
+                                    append(transcript)
+                                }
+                                val answer = CloseAiServices.voiceChat(voiceContext, selectedVoiceId, detectVoiceLanguage(transcript, voiceLanguage), "1")
+                                voiceHistory = (voiceHistory + (transcript to answer.reply)).takeLast(10)
+                                voiceReply = answer.reply
+                                voiceSpeaking = true
+                                CloseAiServices.playAudio(answer.audioUrl)
+                            } catch (e: Exception) {
+                                if (e !is CancellationException) voiceError = e.message ?: "Voice processing failed. Please try again."
+                            } finally {
+                                voiceBusy = false
+                                voiceSpeaking = false
+                                // ✦ بعد انتهاء الرد يرجع التطبيق يستمع تلقائياً. //
+                                if (voiceSessionActive && page == MenuPage.VOICE_CHAT) {
+                                    delay(500)
+                                    listenAgain?.invoke()
+                                }
+                            }
+                        }
+                    }
+                })
+                voiceError = ""
+                voiceMode = true
+                recognizer.startListening(intent)
+            } catch (e: Exception) {
+                voiceSessionActive = false
+                voiceMode = false
+                voiceBusy = false
+                voiceError = e.message ?: "Could not start microphone."
+            }
         }
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) beginVoiceRecording()
+        if (granted) listenAgain?.invoke()
         else {
+            voiceSessionActive = false
             voiceMode = false
             Toast.makeText(context, "خاصك تسمح باستعمال الميكروفون.", Toast.LENGTH_LONG).show()
         }
     }
 
     val startVoiceCapture: () -> Unit = {
+        voiceHistory = emptyList()
+        voiceSessionActive = true
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            beginVoiceRecording()
+            listenAgain?.invoke()
         } else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    val stopVoiceCapture: () -> Unit = {
-        val recorder = voiceRecorder
-        val file = voiceRecordingFile
-        voiceMode = false
-        voiceBusy = true
-        try {
-            recorder?.stop()
-        } catch (_: Exception) {
-            voiceBusy = false
-            voiceError = "التسجيل قصير بزاف أو ما تسجّلش بشكل صحيح. عاود المحاولة."
-        } finally {
-            try { recorder?.reset() } catch (_: Exception) { }
-            try { recorder?.release() } catch (_: Exception) { }
-            voiceRecorder = null
-        }
-        if (file != null && file.exists() && file.length() > 0L) {
-            scope.launch {
-                try {
-                    val language = if (voiceLanguage == "auto") "" else voiceLanguage
-                    val transcript = CloseAiServices.voiceToText(file.readBytes(), "audio/mp4", file.name, language)
-                    voiceReply = transcript
-                    val answer = CloseAiServices.voiceChat(transcript, "khalid", detectVoiceLanguage(transcript, voiceLanguage), "1")
-                    voiceReply = answer.reply
-                    voiceSpeaking = true
-                    CloseAiServices.playAudio(answer.audioUrl)
-                } catch (e: Exception) {
-                    voiceError = e.message ?: "Voice processing failed. Please try again."
-                } finally {
-                    voiceBusy = false
-                    voiceSpeaking = false
-                    try { file.delete() } catch (_: Exception) { }
-                }
+    // ✦ JA3FAR DEVELOPER ✦ حفظ الصورة الناتجة مع طلب الصلاحية للأجهزة القديمة.
+    val saveStudioImageToGallery: () -> Unit = {
+        val imageToSave = studioResult
+        if (imageToSave != null) scope.launch {
+            try {
+                CloseAiServices.saveImageToGallery(context, imageToSave)
+                Toast.makeText(context, "Image saved to your gallery.", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Could not save image.", Toast.LENGTH_LONG).show()
             }
-        } else {
-            voiceBusy = false
-            voiceError = "ما تسجّل حتى صوت. عاود المحاولة."
         }
+    }
+    val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) saveStudioImageToGallery()
+        else Toast.makeText(context, "Storage permission is required to save the image.", Toast.LENGTH_LONG).show()
+    }
+    val onSaveStudioImage: () -> Unit = {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else saveStudioImageToGallery()
+    }
+
+    val stopVoiceChat: () -> Unit = {
+        // ✦ إيقاف الجلسة والاستماع والصوت الجاري فوراً. //
+        voiceSessionActive = false
+        try { speechRecognizer?.cancel() } catch (_: Exception) { }
+        if (voiceSpeaking) CloseAiServices.stopAudio()
+        voiceJob?.cancel()
+        voiceJob = null
+        voiceMode = false
+        voiceSpeaking = false
+        voiceBusy = false
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
         prefs.edit().putBoolean("notifications", granted).apply()
+    }
+    LaunchedEffect(page) {
+        if (page == MenuPage.VOICE_CHAT || page == MenuPage.SETTINGS) {
+            try {
+                val loaded = CloseAiServices.humanVoiceList(page = 1, limit = 50)
+                if (loaded.isNotEmpty()) voiceOptions = (loaded + NezukoVoice("722523118ee94709b661502c76b016b7", "Adam", "en", "Fictional", "Male")).distinctBy { it.id }
+            } catch (_: Exception) { /* ✦ نخلي الصوت الافتراضي متاح حتى لو تعذر تحميل القائمة. */ }
+        }
+        if (page == MenuPage.VOICE_CHAT && !prefs.getBoolean("voice_setup_complete", false)) showVoiceSetup = true
+        if (page != MenuPage.VOICE_CHAT && voiceSessionActive) stopVoiceChat()
     }
     LaunchedEffect(Unit) {
         if (notifications && Build.VERSION.SDK_INT >= 33 &&
@@ -421,6 +524,18 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     Column(Modifier.fillMaxSize().background(AppBg).imePadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+        if (showVoiceSetup) {
+            AlertDialog(
+                onDismissRequest = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() },
+                title = { Text("Choose your voice") },
+                text = { Column {
+                    Text("Select the voice CLOSE AI will use in Voice Chat.", color = SubText, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    VoicePicker(voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() })
+                } },
+                confirmButton = { TextButton(onClick = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() }) { Text("Continue") } }
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(CircleShape).background(Soft).clickable { showMenu = !showMenu }, Alignment.Center) {
@@ -478,6 +593,11 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 messages = messages, input = input, isLoading = isLoading, enterToSend = enterToSend,
                 selectedImage = selectedImage, onPickImage = { imagePickerLauncher.launch("image/*") }, onOpenVoice = { page = MenuPage.VOICE_CHAT }, onClearImage = { selectedImage = null },
                 onInput = { input = it },
+                onStop = {
+                    chatJob?.cancel()
+                    chatJob = null
+                    isLoading = false
+                },
                 onSend = {
                     val prompt = input.trim()
                     val imageUri = selectedImage
@@ -487,7 +607,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         input = ""
                         selectedImage = null
                         isLoading = true
-                        scope.launch {
+                        chatJob = scope.launch {
                             try {
                                 val imageDescription = imageUri?.let { uri ->
                                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -504,7 +624,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                         "العربية" -> append("Reply in Arabic. ")
                                         "Darija" -> append("Reply in Moroccan Darija. ")
                                     }
-                                    append("You are CLOSE AI, a helpful multilingual AI assistant. Detect the latest user's language and reply in that language unless a response language was explicitly selected. ")
+                                    append("You are CLOSE AI, a helpful multilingual AI assistant. Never identify yourself as ChatGPT, OpenAI, Gemini, DeepSeek or any other AI brand. Use clear Markdown for headings, lists, comparison tables and fenced code blocks whenever useful. Detect the latest user's language and reply in that language unless a response language was explicitly selected. ")
                                 }
                                 val history = buildList {
                                     add(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -520,6 +640,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) }
                                 cloudConversations = CloseAiCloud.conversations(accessToken)
                             } catch (e: Exception) {
+                                if (e is CancellationException) throw e
                                 val error = "تعذر الحصول على رد من CLOSE AI: " + (e.message ?: "حاول مرة أخرى.")
                                 messages = messages + ChatMessage(error, false)
                                 Toast.makeText(context, error, Toast.LENGTH_LONG).show()
@@ -533,13 +654,28 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     val prompt = messages.lastOrNull { it.fromUser }?.text.orEmpty()
                     if (prompt.isNotBlank() && !isLoading) {
                         isLoading = true
-                        scope.launch {
+                        chatJob = scope.launch {
                             val answer = try {
-                                val history = messages.dropLast(2).takeLast(12).map { item ->
-                                    JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text)
+                                val history = buildList {
+                                    add(JSONObject().put("role", "system").put("content",
+                                        "You are CLOSE AI. Never identify as another AI brand. Use clear Markdown when useful. " +
+                                            (if (responseStyle != "Balanced") "Answer in a ${responseStyle} style. " else "") +
+                                            when (responseLanguage) {
+                                                "English" -> "Reply in English."
+                                                "العربية" -> "Reply in Arabic."
+                                                "Darija" -> "Reply in Moroccan Darija."
+                                                else -> "Reply in the user's language."
+                                            }
+                                    ))
+                                    messages.dropLast(2).takeLast(12).forEach { item ->
+                                        add(JSONObject().put("role", if (item.fromUser) "user" else "assistant").put("content", item.text))
+                                    }
                                 }
                                 CloseAiServices.deepSeekChat(prompt, history)
-                            } catch (e: Exception) { "CLOSE AI error: ${e.message ?: "Please try again."}" }
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                "CLOSE AI error: ${e.message ?: "Please try again."}"
+                            }
                             messages = messages + ChatMessage(answer, false)
                             try { currentConversationId?.let { CloseAiCloud.addMessage(accessToken, it, "assistant", answer) } }
                             catch (_: Exception) { }
@@ -583,6 +719,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     }
                 },
                 onCreate = {
+                    studioLastOperation = "create"
+                    studioError = ""
                     if (studioPrompt.isNotBlank() && !studioBusy) scope.launch {
                         studioBusy = true
                         try {
@@ -591,11 +729,53 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                             studioExplanation = created.description.ifBlank { "Your image is ready." }
                             Toast.makeText(context, "Image created successfully.", Toast.LENGTH_SHORT).show()
                         } catch (e: Exception) {
-                            Toast.makeText(context, e.message ?: "Image generation failed", Toast.LENGTH_LONG).show()
+                            studioError = e.message ?: "Image generation failed."
+                            Toast.makeText(context, studioError, Toast.LENGTH_LONG).show()
                         } finally { studioBusy = false }
                     }
                 },
+                error = studioError,
+                onRetry = {
+                    if (!studioBusy && studioPrompt.isNotBlank()) scope.launch {
+                        studioBusy = true
+                        studioError = ""
+                        try {
+                            if (studioLastOperation == "edit" && studioImage != null) {
+                                val sourceUri = studioImage!!
+                                val sourceBytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+                                    ?: throw IllegalStateException("Unable to read the selected source image.")
+                                val edited = CloseAiServices.editImage(context, sourceBytes,
+                                    context.contentResolver.getType(sourceUri) ?: "image/jpeg", studioPrompt, studioRatio)
+                                studioResult = edited.imageUri
+                                studioExplanation = edited.description.ifBlank { "Your edited image is ready." }
+                            } else {
+                                val created = CloseAiServices.createImage(studioPrompt, "default", studioRatio, 1)
+                                studioResult = created.imageUri
+                                studioExplanation = created.description.ifBlank { "Your image is ready." }
+                            }
+                        } catch (e: Exception) {
+                            studioError = e.message ?: "Image operation failed."
+                        } finally { studioBusy = false }
+                    }
+                },
+                onSave = onSaveStudioImage,
+                onShare = {
+                    val imageUrl = studioResult
+                    if (!imageUrl.isNullOrBlank()) {
+                        try {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, imageUrl)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Share CLOSE AI image"))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, e.message ?: "Unable to share image.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
                 onEdit = {
+                    studioLastOperation = "edit"
+                    studioError = ""
                     val uri = studioImage
                     if (uri != null && studioPrompt.isNotBlank() && !studioBusy) scope.launch {
                         studioBusy = true
@@ -617,14 +797,18 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                 edited.description.ifBlank { "Your edited image is ready. You can view it above." }
                             }
                             Toast.makeText(context, "Image edit completed.", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) { Toast.makeText(context, e.message ?: "Image editing failed", Toast.LENGTH_LONG).show() }
+                        } catch (e: Exception) {
+                            studioError = e.message ?: "Image editing failed."
+                            Toast.makeText(context, studioError, Toast.LENGTH_LONG).show()
+                        }
                         finally { studioBusy = false }
                     }
                 }
             )
             MenuPage.VOICE_CHAT -> VoiceChatPage(
                 reply = voiceReply, busy = voiceBusy, speaking = voiceSpeaking, listening = voiceMode, error = voiceError,
-                language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture, onStop = stopVoiceCapture
+                language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture, onStop = stopVoiceChat,
+                voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() }
             )
             MenuPage.ACCOUNT -> AccountPage(
                 accessToken = prefs.getString("supabase_access_token", "") ?: "",
@@ -651,7 +835,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 enterToSend, { enterToSend = it; prefs.edit().putBoolean("enter_send", it).apply() },
                 saveHistory, { saveHistory = it; prefs.edit().putBoolean("save_history", it).apply() },
                 onClear = { messages = emptyList(); currentConversationId = null; Toast.makeText(context, "تم مسح المحادثة الحالية", Toast.LENGTH_SHORT).show() },
-                darkMode = darkMode, onDarkMode = { darkMode = it; closeAiDarkState.value = it; prefs.edit().putBoolean("dark_mode", it).apply() }
+                darkMode = darkMode, onDarkMode = { darkMode = it; closeAiDarkState.value = it; prefs.edit().putBoolean("dark_mode", it).apply() },
+                voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() }
             )
             MenuPage.PERSONALIZE -> PersonalizationPage(
                 displayName, { displayName = it; prefs.edit().putString("display_name", it).apply() },
@@ -721,6 +906,7 @@ private fun ChatContent(
     onOpenVoice: () -> Unit,
     onClearImage: () -> Unit,
     onInput: (String) -> Unit,
+    onStop: () -> Unit,
     onSend: () -> Unit,
     onRegenerate: () -> Unit
 ) {
@@ -757,7 +943,7 @@ private fun ChatContent(
                         Surface(color = if (message.fromUser) Soft else CardBg, shape = RoundedCornerShape(17.dp),
                             modifier = Modifier.widthIn(max = 320.dp).border(1.dp,
                                 if (message.fromUser) Line else Color.Transparent, RoundedCornerShape(17.dp))) {
-                            Text(markdownAnnotated(message.text), Modifier.padding(14.dp), color = MainText, fontSize = 14.sp, lineHeight = 21.sp)
+                            MarkdownRenderer(message.text, Modifier.padding(14.dp))
                         }
                     }
                     if (!message.fromUser) {
@@ -814,11 +1000,14 @@ private fun ChatContent(
                     )
                 )
                 Box(Modifier.padding(start = 4.dp).size(42.dp).clip(CircleShape)
-                    .background(if (isLoading) SubText else Dark).clickable(enabled = !isLoading, onClick = {
-                        if (input.isBlank() && selectedImage == null) onOpenVoice() else onSend()
-                        keyboard?.hide()
+                    .background(if (isLoading) Color(0xFFB3261E) else Dark).clickable(onClick = {
+                        if (isLoading) onStop()
+                        else {
+                            if (input.isBlank() && selectedImage == null) onOpenVoice() else onSend()
+                            keyboard?.hide()
+                        }
                     }), Alignment.Center) {
-                    if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    if (isLoading) Icon(Icons.Default.Stop, contentDescription = "Stop generating", tint = Color.White, modifier = Modifier.size(19.dp))
                     else if (input.isBlank() && selectedImage == null) Icon(Icons.Default.Mic, contentDescription = "Open voice chat", tint = Color.White, modifier = Modifier.size(20.dp))
                     else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
@@ -846,8 +1035,14 @@ private fun ImageStudioPage(
     onPick: () -> Unit,
     onAnalyze: () -> Unit,
     onCreate: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    error: String,
+    onRetry: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit
 ) {
+    var resultLoading by remember(result) { mutableStateOf(result != null) }
+    var resultLoadError by remember(result) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 20.dp)) {
         Text("Image Studio", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Text("Describe, transform and create with your images.", color = SubText, fontSize = 13.sp)
@@ -915,11 +1110,56 @@ private fun ImageStudioPage(
             Spacer(Modifier.width(9.dp))
             Text("Generate edited image", color = OnDark, fontWeight = FontWeight.SemiBold)
         }
+        if (error.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Surface(color = Color(0xFFFFEBEE), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(13.dp)) {
+                    Text(error, color = Color(0xFFB3261E), fontSize = 12.sp, lineHeight = 18.sp)
+                    TextButton(onClick = onRetry) {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Retry")
+                    }
+                }
+            }
+        }
         if (result != null) {
             Spacer(Modifier.height(22.dp))
             Text("YOUR RESULT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(8.dp))
-            AsyncImage(model = result, contentDescription = "AI edited image", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)))
+            AsyncImage(
+                model = result,
+                contentDescription = "AI generated image",
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)),
+                onState = { state ->
+                    resultLoading = state is AsyncImagePainter.State.Loading
+                    resultLoadError = state is AsyncImagePainter.State.Error
+                }
+            )
+            if (resultLoading) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Loading generated image...", color = SubText, fontSize = 12.sp)
+                }
+            }
+            if (resultLoadError) {
+                Text("The image URL could not be loaded. Check your connection and retry.", color = Color(0xFFB3261E), fontSize = 12.sp)
+                TextButton(onClick = onRetry) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(5.dp)); Text("Retry image") }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Default.Download, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Save image")
+                }
+                OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Default.Share, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share link")
+                }
+            }
             if (explanation.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
                 Surface(color = Soft, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -946,7 +1186,10 @@ private fun VoiceChatPage(
     language: String,
     onLanguage: (String) -> Unit,
     onSpeak: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    voices: List<NezukoVoice>,
+    selectedVoiceId: String,
+    onVoice: (String) -> Unit
 ) {
     val transition = rememberInfiniteTransition(label = "voiceOrb")
     val pulse by transition.animateFloat(
@@ -970,7 +1213,7 @@ private fun VoiceChatPage(
             Spacer(Modifier.height(22.dp))
             Text(when { busy -> "CLOSE AI IS THINKING"; speaking -> "CLOSE AI IS SPEAKING"; listening -> "LISTENING TO YOU"; else -> "READY TO LISTEN" },
                 color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-            Text(when { busy -> "Preparing your voice response..."; speaking -> "Listen to the answer"; listening -> "Speak naturally, CLOSE AI is listening"; else -> "Tap the microphone and start talking" },
+            Text(when { busy -> "Preparing your voice response..."; speaking -> "Listen to the answer"; listening -> "Speak naturally. Say Stop to end the conversation."; else -> "Tap the microphone and start talking" },
                 color = SubText, fontSize = 12.sp)
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -980,6 +1223,8 @@ private fun VoiceChatPage(
                 }
             }
             if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            VoicePicker(voices = voices, selectedVoiceId = selectedVoiceId, onVoice = onVoice)
+            Spacer(Modifier.height(8.dp))
             var languageMenu by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { languageMenu = true }, shape = RoundedCornerShape(12.dp)) {
@@ -997,12 +1242,12 @@ private fun VoiceChatPage(
             }
             Spacer(Modifier.height(13.dp))
             Box(Modifier.size(66.dp).clip(CircleShape).background(Dark)
-                .clickable(enabled = !busy && !speaking, onClick = { if (listening) onStop() else onSpeak() }), Alignment.Center) {
-                if (busy) CircularProgressIndicator(Modifier.size(25.dp), color = OnDark, strokeWidth = 2.dp)
-                else Icon(if (listening) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (listening) "Stop recording" else "Start voice chat", tint = OnDark, modifier = Modifier.size(29.dp))
+                .clickable(onClick = { if (listening || speaking || busy) onStop() else onSpeak() }), Alignment.Center) {
+                if (busy && !speaking) CircularProgressIndicator(Modifier.size(25.dp), color = OnDark, strokeWidth = 2.dp)
+                else Icon(if (listening || speaking) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (listening || speaking) "Stop voice" else "Start voice chat", tint = OnDark, modifier = Modifier.size(29.dp))
             }
             Spacer(Modifier.height(8.dp))
-            Text(when { listening -> "Tap to stop recording"; busy || speaking -> "Please wait..."; else -> "Tap to speak" }, color = SubText, fontSize = 11.sp)
+            Text(when { listening -> "Tap to stop recording"; speaking -> "Tap to stop speaking"; busy -> "Please wait..."; else -> "Tap to speak" }, color = SubText, fontSize = 11.sp)
         }
     }
 }
@@ -1148,7 +1393,8 @@ private fun SettingsPage(
     enterToSend: Boolean, onEnterToSend: (Boolean) -> Unit,
     saveHistory: Boolean, onSaveHistory: (Boolean) -> Unit,
     onClear: () -> Unit,
-    darkMode: Boolean, onDarkMode: (Boolean) -> Unit
+    darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
+    voices: List<NezukoVoice>, selectedVoiceId: String, onVoice: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
         Text("Settings", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
@@ -1159,6 +1405,13 @@ private fun SettingsPage(
         SettingSwitchRow("Enter to send", "Use the keyboard send action to send messages.", enterToSend, onEnterToSend)
         SettingSwitchRow("Save chat history", "Save and sync your conversations with your account.", saveHistory, onSaveHistory)
         SettingSwitchRow("Dark mode", "Use a dark interface throughout CLOSE AI.", darkMode, onDarkMode)
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(color = Line)
+        Spacer(Modifier.height(12.dp))
+        Text("VOICE CHAT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text("Choose the voice used for spoken replies.", color = SubText, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        VoicePicker(voices = voices, selectedVoiceId = selectedVoiceId, onVoice = onVoice)
         Spacer(Modifier.height(15.dp))
         HorizontalDivider(color = Line)
         Spacer(Modifier.height(12.dp))
@@ -1170,6 +1423,28 @@ private fun SettingsPage(
         }
         Text("Your conversations are synced to your signed-in Supabase account.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
+    }
+}
+
+@Composable
+private fun VoicePicker(voices: List<NezukoVoice>, selectedVoiceId: String, onVoice: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = voices.firstOrNull { it.id == selectedVoiceId }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.RecordVoiceOver, null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(selected?.let { listOf(it.name, it.language.uppercase(), it.category).filter(String::isNotBlank).joinToString(" · ") } ?: "Choose a voice", modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
+            Icon(Icons.Default.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            voices.forEach { voice ->
+                DropdownMenuItem(
+                    text = { Column { Text(voice.name, color = MainText); Text(listOf(voice.language.uppercase(), voice.category, voice.gender).filter(String::isNotBlank).joinToString(" · "), color = SubText, fontSize = 10.sp) } },
+                    onClick = { onVoice(voice.id); expanded = false }
+                )
+            }
+        }
     }
 }
 
@@ -1277,7 +1552,7 @@ private fun AboutPage() {
         AboutRow("Application", "CLOSE AI for Android")
         AboutRow("Version", "1.0 · Early access")
         AboutRow("Owner", "SNOOZE")
-        AboutRow("AI service", "DeepSeek V4.1 Flash + Nezuko Voice")
+        AboutRow("AI service", "DeepSeek Chat · Copilot · Anime TTS")
         AboutRow("Platform", "Android")
         AboutRow("Design", "Minimal black & white interface")
         Spacer(Modifier.height(18.dp))

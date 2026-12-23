@@ -278,6 +278,11 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var voiceReply by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf("") }
     var voiceLanguage by remember { mutableStateOf("auto") }
+    var selectedVoiceId by remember { mutableStateOf(prefs.getString("voice_id", "722523118ee94709b661502c76b016b7") ?: "722523118ee94709b661502c76b016b7") }
+    var voiceOptions by remember { mutableStateOf(listOf(NezukoVoice("722523118ee94709b661502c76b016b7", "Adam", "en", "Fictional", "Male"))) }
+    var showVoiceSetup by remember { mutableStateOf(false) }
+    var voiceSessionActive by remember { mutableStateOf(false) }
+    var voiceJob by remember { mutableStateOf<Job?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(MenuPage.CHAT) }
     var searchText by remember { mutableStateOf("") }
@@ -319,6 +324,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             voiceRecorder = recorder
             voiceRecordingFile = file
             voiceMode = true
+            voiceSessionActive = true
             voiceError = ""
             voiceReply = ""
         } catch (e: Exception) {
@@ -338,6 +344,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     val startVoiceCapture: () -> Unit = {
+        voiceSessionActive = true
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             beginVoiceRecording()
         } else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -359,21 +366,29 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             voiceRecorder = null
         }
         if (file != null && file.exists() && file.length() > 0L) {
-            scope.launch {
+            voiceJob = scope.launch {
                 try {
                     val language = if (voiceLanguage == "auto") "" else voiceLanguage
                     val transcript = CloseAiServices.voiceToText(file.readBytes(), "audio/mp4", file.name, language)
                     voiceReply = transcript
-                    val answer = CloseAiServices.voiceChat(transcript, "omar", detectVoiceLanguage(transcript, voiceLanguage), "1")
-                    voiceReply = answer.reply
-                    voiceSpeaking = true
-                    CloseAiServices.playAudio(answer.audioUrl)
+                    // ✦ أمر الإيقاف الصوتي ينهي الجلسة بدون إرسال طلب جديد. //
+                    if (transcript.trim().lowercase() in listOf("stop", "stop listening", "goodbye", "توقف", "وقف", "صافي", "حبس")) {
+                        voiceSessionActive = false
+                        voiceError = "Voice chat stopped."
+                    } else {
+                        val answer = CloseAiServices.voiceChat(transcript, selectedVoiceId, detectVoiceLanguage(transcript, voiceLanguage), "1")
+                        voiceReply = answer.reply
+                        voiceSpeaking = true
+                        CloseAiServices.playAudio(answer.audioUrl)
+                    }
                 } catch (e: Exception) {
-                    voiceError = e.message ?: "Voice processing failed. Please try again."
+                    if (e !is CancellationException) voiceError = e.message ?: "Voice processing failed. Please try again."
                 } finally {
                     voiceBusy = false
                     voiceSpeaking = false
                     try { file.delete() } catch (_: Exception) { }
+                    // ✦ نرجع نستمع تلقائياً بعد الرد ما دام المستخدم ما وقفش الجلسة. //
+                    if (voiceSessionActive) { delay(450); if (voiceSessionActive && page == MenuPage.VOICE_CHAT) beginVoiceRecording() }
                 }
             }
         } else {
@@ -406,16 +421,32 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     val stopVoiceChat: () -> Unit = {
-        if (voiceSpeaking) {
-            CloseAiServices.stopAudio()
-            voiceSpeaking = false
-            voiceBusy = false
-        } else stopVoiceCapture()
+        voiceSessionActive = false
+        if (voiceSpeaking) CloseAiServices.stopAudio()
+        voiceJob?.cancel()
+        voiceJob = null
+        val recorder = voiceRecorder
+        try { recorder?.stop() } catch (_: Exception) { }
+        try { recorder?.release() } catch (_: Exception) { }
+        voiceRecorder = null
+        voiceMode = false
+        voiceSpeaking = false
+        voiceBusy = false
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted
         prefs.edit().putBoolean("notifications", granted).apply()
+    }
+    LaunchedEffect(page) {
+        if (page == MenuPage.VOICE_CHAT || page == MenuPage.SETTINGS) {
+            try {
+                val loaded = CloseAiServices.humanVoiceList(page = 1, limit = 50)
+                if (loaded.isNotEmpty()) voiceOptions = loaded
+            } catch (_: Exception) { /* ✦ نخلي الصوت الافتراضي متاح حتى لو تعذر تحميل القائمة. */ }
+        }
+        if (page == MenuPage.VOICE_CHAT && !prefs.getBoolean("voice_setup_complete", false)) showVoiceSetup = true
+        if (page != MenuPage.VOICE_CHAT && voiceSessionActive) stopVoiceChat()
     }
     LaunchedEffect(Unit) {
         if (notifications && Build.VERSION.SDK_INT >= 33 &&
@@ -468,7 +499,20 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             Column(Modifier.weight(1f)) {
                 Text("CLOSE AI", color = MainText, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
                 Text(
-                    when (page) {
+                    if (showVoiceSetup) {
+        AlertDialog(
+            onDismissRequest = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() },
+            title = { Text("Choose your voice") },
+            text = { Column {
+                Text("Select the voice CLOSE AI will use in Voice Chat.", color = SubText, fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                VoicePicker(voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() })
+            } },
+            confirmButton = { TextButton(onClick = { showVoiceSetup = false; prefs.edit().putBoolean("voice_setup_complete", true).apply() }) { Text("Continue") } }
+        )
+    }
+
+    when (page) {
                         MenuPage.CHAT -> "Your AI assistant"
                         MenuPage.CONVERSATIONS -> "Conversations"
                         MenuPage.LIBRARY -> "Library"
@@ -730,7 +774,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             )
             MenuPage.VOICE_CHAT -> VoiceChatPage(
                 reply = voiceReply, busy = voiceBusy, speaking = voiceSpeaking, listening = voiceMode, error = voiceError,
-                language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture, onStop = stopVoiceChat
+                language = voiceLanguage, onLanguage = { voiceLanguage = it }, onSpeak = startVoiceCapture, onStop = stopVoiceChat,
+                voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() }
             )
             MenuPage.ACCOUNT -> AccountPage(
                 accessToken = prefs.getString("supabase_access_token", "") ?: "",
@@ -757,7 +802,8 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                 enterToSend, { enterToSend = it; prefs.edit().putBoolean("enter_send", it).apply() },
                 saveHistory, { saveHistory = it; prefs.edit().putBoolean("save_history", it).apply() },
                 onClear = { messages = emptyList(); currentConversationId = null; Toast.makeText(context, "تم مسح المحادثة الحالية", Toast.LENGTH_SHORT).show() },
-                darkMode = darkMode, onDarkMode = { darkMode = it; closeAiDarkState.value = it; prefs.edit().putBoolean("dark_mode", it).apply() }
+                darkMode = darkMode, onDarkMode = { darkMode = it; closeAiDarkState.value = it; prefs.edit().putBoolean("dark_mode", it).apply() },
+                voices = voiceOptions, selectedVoiceId = selectedVoiceId, onVoice = { selectedVoiceId = it; prefs.edit().putString("voice_id", it).apply() }
             )
             MenuPage.PERSONALIZE -> PersonalizationPage(
                 displayName, { displayName = it; prefs.edit().putString("display_name", it).apply() },
@@ -1107,7 +1153,10 @@ private fun VoiceChatPage(
     language: String,
     onLanguage: (String) -> Unit,
     onSpeak: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    voices: List<NezukoVoice>,
+    selectedVoiceId: String,
+    onVoice: (String) -> Unit
 ) {
     val transition = rememberInfiniteTransition(label = "voiceOrb")
     val pulse by transition.animateFloat(
@@ -1141,6 +1190,8 @@ private fun VoiceChatPage(
                 }
             }
             if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            VoicePicker(voices = voices, selectedVoiceId = selectedVoiceId, onVoice = onVoice)
+            Spacer(Modifier.height(8.dp))
             var languageMenu by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { languageMenu = true }, shape = RoundedCornerShape(12.dp)) {
@@ -1309,7 +1360,8 @@ private fun SettingsPage(
     enterToSend: Boolean, onEnterToSend: (Boolean) -> Unit,
     saveHistory: Boolean, onSaveHistory: (Boolean) -> Unit,
     onClear: () -> Unit,
-    darkMode: Boolean, onDarkMode: (Boolean) -> Unit
+    darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
+    voices: List<NezukoVoice>, selectedVoiceId: String, onVoice: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 24.dp)) {
         Text("Settings", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
@@ -1320,6 +1372,13 @@ private fun SettingsPage(
         SettingSwitchRow("Enter to send", "Use the keyboard send action to send messages.", enterToSend, onEnterToSend)
         SettingSwitchRow("Save chat history", "Save and sync your conversations with your account.", saveHistory, onSaveHistory)
         SettingSwitchRow("Dark mode", "Use a dark interface throughout CLOSE AI.", darkMode, onDarkMode)
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(color = Line)
+        Spacer(Modifier.height(12.dp))
+        Text("VOICE CHAT", color = SubText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text("Choose the voice used for spoken replies.", color = SubText, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        VoicePicker(voices = voices, selectedVoiceId = selectedVoiceId, onVoice = onVoice)
         Spacer(Modifier.height(15.dp))
         HorizontalDivider(color = Line)
         Spacer(Modifier.height(12.dp))
@@ -1331,6 +1390,29 @@ private fun SettingsPage(
         }
         Text("Your conversations are synced to your signed-in Supabase account.",
             color = SubText, fontSize = 11.sp, lineHeight = 17.sp)
+    }
+}
+
+@Composable
+@Composable
+private fun VoicePicker(voices: List<NezukoVoice>, selectedVoiceId: String, onVoice: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = voices.firstOrNull { it.id == selectedVoiceId }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.RecordVoiceOver, null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(selected?.let { listOf(it.name, it.language.uppercase(), it.category).filter(String::isNotBlank).joinToString(" · ") } ?: "Choose a voice", modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
+            Icon(Icons.Default.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            voices.forEach { voice ->
+                DropdownMenuItem(
+                    text = { Column { Text(voice.name, color = MainText); Text(listOf(voice.language.uppercase(), voice.category, voice.gender).filter(String::isNotBlank).joinToString(" · "), color = SubText, fontSize = 10.sp) } },
+                    onClick = { onVoice(voice.id); expanded = false }
+                )
+            }
+        }
     }
 }
 
@@ -1438,7 +1520,7 @@ private fun AboutPage() {
         AboutRow("Application", "CLOSE AI for Android")
         AboutRow("Version", "1.0 · Early access")
         AboutRow("Owner", "SNOOZE")
-        AboutRow("AI service", "DeepSeek V4.1 Flash + Nezuko Voice")
+        AboutRow("AI service", "DeepSeek Chat · Copilot · Anime TTS")
         AboutRow("Platform", "Android")
         AboutRow("Design", "Minimal black & white interface")
         Spacer(Modifier.height(18.dp))

@@ -283,6 +283,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var showVoiceSetup by remember { mutableStateOf(false) }
     var voiceSessionActive by remember { mutableStateOf(false) }
     var voiceJob by remember { mutableStateOf<Job?>(null) }
+    var voiceHistory by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var showMenu by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(MenuPage.CHAT) }
     var searchText by remember { mutableStateOf("") }
@@ -378,7 +379,14 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                         voiceJob = scope.launch {
                             try {
                                 voiceBusy = true
-                                val answer = CloseAiServices.voiceChat(transcript, selectedVoiceId, detectVoiceLanguage(transcript, voiceLanguage), "1")
+                                val voiceContext = buildString {
+                                    voiceHistory.takeLast(8).forEach { turn ->
+                                        append("User: ").append(turn.first).append("\nAssistant: ").append(turn.second).append("\n")
+                                    }
+                                    append("User: ").append(transcript)
+                                }
+                                val answer = CloseAiServices.voiceChat(voiceContext, selectedVoiceId, detectVoiceLanguage(transcript, voiceLanguage), "1")
+                                voiceHistory = (voiceHistory + (transcript to answer.reply)).takeLast(10)
                                 voiceReply = answer.reply
                                 voiceSpeaking = true
                                 CloseAiServices.playAudio(answer.audioUrl)
@@ -418,6 +426,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     }
 
     val startVoiceCapture: () -> Unit = {
+        voiceHistory = emptyList()
         voiceSessionActive = true
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             listenAgain?.invoke()

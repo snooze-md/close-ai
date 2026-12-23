@@ -83,33 +83,52 @@ object CloseAiServices {
         query: String = "", lang: String = "", category: String = "",
         gender: String = "", sort: String = "", page: Int = 1, limit: Int = 30
     ): List<NezukoVoice> = withContext(Dispatchers.IO) {
-        val params = listOf(
-            "q" to query, "lang" to lang, "category" to category,
-            "gender" to gender, "sort" to sort, "page" to page.toString(), "limit" to limit.toString()
-        ).filter { it.second.isNotBlank() }
-            .joinToString("&") { it.first + "=" + URLEncoder.encode(it.second, "UTF-8") }
-        val raw = runInterruptible { getText(HUMAN_VOICE_LIST_URL + "?" + params, 45000) }
-        val root = JSONObject(raw)
-        if (root.has("success") && !root.optBoolean("success", true)) {
-            throw IllegalStateException(root.optString("message", "Unable to load voice catalogue."))
+        // ✦ نجمع كل صفحات الأصوات حتى تظهر القائمة كاملة داخل التطبيق. //
+        fun pageUrl(pageNumber: Int): String {
+            val params = listOf(
+                "q" to query, "lang" to lang, "category" to category,
+                "gender" to gender, "sort" to sort, "page" to pageNumber.toString(), "limit" to limit.toString()
+            ).filter { it.second.isNotBlank() }
+                .joinToString("&") { it.first + "=" + URLEncoder.encode(it.second, "UTF-8") }
+            return HUMAN_VOICE_LIST_URL + "?" + params
         }
-        val array = findVoiceArray(root)
-            ?: throw IllegalStateException("Voice catalogue response did not contain a voices list.")
-        buildList {
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val id = firstValue(item, listOf("voiceId", "voice_id", "id", "key"))
-                if (id.isBlank()) continue
-                add(NezukoVoice(
-                    id = id,
-                    name = firstValue(item, listOf("name", "title", "displayName")).ifBlank { id },
-                    language = firstValue(item, listOf("language", "lang", "locale")),
-                    category = firstValue(item, listOf("category", "type")),
-                    gender = firstValue(item, listOf("gender")),
-                    description = firstValue(item, listOf("description", "details"))
-                ))
+        fun parsePage(raw: String): Pair<List<NezukoVoice>, Int> {
+            val root = JSONObject(raw)
+            if (root.has("success") && !root.optBoolean("success", true)) {
+                throw IllegalStateException(root.optString("message", "Unable to load voice catalogue."))
             }
+            val array = findVoiceArray(root)
+                ?: throw IllegalStateException("Voice catalogue response did not contain a voices list.")
+            val voices = buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val id = firstValue(item, listOf("voiceId", "voice_id", "id", "key"))
+                    if (id.isBlank()) continue
+                    add(NezukoVoice(
+                        id = id,
+                        name = firstValue(item, listOf("name", "title", "displayName")).ifBlank { id },
+                        language = firstValue(item, listOf("language", "lang", "locale")),
+                        category = firstValue(item, listOf("category", "type")),
+                        gender = firstValue(item, listOf("gender")),
+                        description = firstValue(item, listOf("description", "details"))
+                    ))
+                }
+            }
+            val pagination = root.optJSONObject("pagination") ?: root.optJSONObject("meta")
+                ?: root.optJSONObject("data")?.optJSONObject("pagination")
+            val totalPages = root.optInt("totalPages",
+                root.optInt("total_pages", pagination?.optInt("totalPages", pagination?.optInt("total_pages", 1) ?: 1) ?: 1)
+            ).coerceAtLeast(1)
+            return voices to totalPages
         }
+        val firstPage = parsePage(runInterruptible { getText(pageUrl(page), 45000) })
+        val all = firstPage.first.toMutableList()
+        val lastPage = (page + firstPage.second - 1).coerceAtMost(page + 19)
+        for (pageNumber in (page + 1)..lastPage) {
+            val next = parsePage(runInterruptible { getText(pageUrl(pageNumber), 45000) }).first
+            all.addAll(next)
+        }
+        all.distinctBy { it.id }
     }
 
     // ✦ البحث عن مصفوفة الأصوات حتى لو كانت داخل data أو result. //

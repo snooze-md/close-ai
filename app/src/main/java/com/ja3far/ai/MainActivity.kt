@@ -383,7 +383,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                                     voiceHistory.takeLast(8).forEach { turn ->
                                         append("User: ").append(turn.first).append("\nAssistant: ").append(turn.second).append("\n")
                                     }
-                                    append("User: ").append(transcript)
+                                    append(transcript)
                                 }
                                 val answer = CloseAiServices.voiceChat(voiceContext, selectedVoiceId, detectVoiceLanguage(transcript, voiceLanguage), "1")
                                 voiceHistory = (voiceHistory + (transcript to answer.reply)).takeLast(10)

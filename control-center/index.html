@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b10"><title>CLOSE AI — Control Center</title>
+<style>
+:root{color-scheme:dark;--bg:#090b10;--panel:#111722;--panel2:#151e2b;--line:#263246;--muted:#91a0b7;--text:#f4f7fc;--lime:#c7ff62;--red:#ff7474}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 60% -15%,#1c2a43 0,transparent 48%),var(--bg);color:var(--text);font:14px Inter,system-ui,Segoe UI,sans-serif;min-height:100vh}button,input,textarea,select{font:inherit}button{cursor:pointer}.hidden{display:none!important}
+.top{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 30px;background:#090b10cc;position:sticky;top:0;z-index:5;backdrop-filter:blur(18px)}.brand{display:flex;align-items:center;gap:13px;font-weight:800;letter-spacing:2px}.logo{width:38px;height:38px;border:1px solid #3c4d68;border-radius:12px;display:grid;place-items:center;background:linear-gradient(145deg,#1e2b41,#0e1420);font-size:18px}.brand small{display:block;color:#8796ad;font-size:9px;letter-spacing:2.4px;margin-top:4px}.top-right{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}.pill{border:1px solid var(--line);border-radius:999px;padding:8px 12px}
+.login-wrap{min-height:calc(100vh - 76px);display:grid;place-items:center;padding:25px}.login{width:min(100%,430px);border:1px solid var(--line);border-radius:24px;padding:34px;background:linear-gradient(145deg,#151e2b,#0e131c);box-shadow:0 30px 100px #0008}.eyebrow{color:var(--lime);font:11px ui-monospace,monospace;letter-spacing:2px;text-transform:uppercase}.login h1{font-size:30px;margin:14px 0 8px;letter-spacing:-1px}.muted{color:var(--muted);line-height:1.7}.login button,.btn{border:1px solid var(--line);border-radius:12px;background:#1a2637;color:var(--text);padding:13px 16px;font-weight:650}.login button{width:100%;margin-top:12px}.login button.primary,.btn.primary{background:var(--lime);color:#11180a;border-color:var(--lime)}.notice{font-size:12px;color:#d5bb80;background:#292314;border:1px solid #5a4b2b;border-radius:12px;padding:12px;margin-top:18px;line-height:1.6}
+.layout{display:grid;grid-template-columns:235px 1fr;min-height:calc(100vh - 76px)}aside{border-right:1px solid var(--line);padding:24px 16px}.nav-label{font:10px ui-monospace,monospace;color:#718099;letter-spacing:2px;padding:14px 12px 8px}.nav button{width:100%;border:0;background:transparent;color:#aab7cb;text-align:left;padding:12px;border-radius:10px;margin:2px 0}.nav button.active,.nav button:hover{background:#1a2637;color:#fff}.nav button span{display:inline-block;width:26px;color:var(--lime)}main{padding:32px;max-width:1400px;width:100%;margin:0 auto}.page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:25px}.page-head h1{font-size:28px;margin:0 0 7px;letter-spacing:-.8px}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}.card,.panel{border:1px solid var(--line);background:linear-gradient(145deg,#141d2a,#101620);border-radius:16px;padding:18px}.card label{display:block;color:var(--muted);font-size:12px}.metric{font-size:30px;font-weight:750;margin-top:10px;letter-spacing:-1px}.panel{margin-bottom:18px}.panel h2{font-size:16px;margin:0 0 14px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:580px}th,td{text-align:left;border-bottom:1px solid #253145;padding:12px 10px;font-size:12px;vertical-align:top}th{color:#91a0b7;font-weight:600}td{color:#e2e8f2}.tag{display:inline-block;padding:4px 8px;border-radius:99px;background:#202d3e;color:#b9c8dc;font-size:10px}.tag.good{color:var(--lime);background:#26351a}.tag.warn{color:#e8c77d;background:#342b17}.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field{display:flex;flex-direction:column;gap:7px}.field.full{grid-column:1/-1}.field label{font-size:11px;color:var(--muted)}.field input,.field textarea,.field select{width:100%;background:#0b111a;border:1px solid #2a3850;color:var(--text);border-radius:10px;padding:11px}.field textarea{min-height:90px;resize:vertical}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{padding:8px 12px;font-size:12px}.btn.danger{color:#ff9b9b}.empty{color:var(--muted);padding:22px;text-align:center}.message{white-space:pre-wrap;line-height:1.6;max-width:650px}.toast{position:fixed;right:20px;bottom:20px;background:#1c2a3c;border:1px solid #42536d;padding:13px 17px;border-radius:12px;z-index:10;box-shadow:0 15px 50px #0008}
+@media(max-width:900px){.layout{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line);padding:10px}.nav{display:flex;overflow:auto}.nav-label{display:none}.nav button{white-space:nowrap;width:auto}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:22px}}
+@media(max-width:560px){.top{padding:0 16px}.top-right .email{display:none}.cards{gap:9px}.card{padding:14px}.metric{font-size:24px}main{padding:16px}.form{grid-template-columns:1fr}.field.full{grid-column:auto}.page-head{display:block}.page-head .btn{margin-top:12px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="brand"><div class="logo">C</div><div>CLOSE AI<small>OWNER CONTROL CENTER</small></div></div><div class="top-right"><span class="email" id="who"></span><button class="btn hidden" id="logout">Sign out</button></div></header>
+<section class="login-wrap" id="login-view"><div class="login"><div class="eyebrow">Restricted owner access</div><h1>Welcome back.</h1><p class="muted">Sign in with the owner account already used by CLOSE AI. Access is checked against the authenticated account on the server through Supabase Row Level Security.</p><button class="primary" id="github-login">Continue with GitHub</button><button id="google-login">Continue with Google</button><div class="notice">Only the designated CLOSE AI owner account can open this control center. Other signed-in accounts are rejected.</div><p class="muted" id="auth-status" aria-live="polite"></p></div></section>
+<div class="layout hidden" id="app-view"><aside><div class="nav-label">WORKSPACE</div><nav class="nav">
+<button class="active" data-page="overview"><span>◫</span>Overview</button><button data-page="users"><span>♙</span>Users</button><button data-page="chats"><span>▤</span>Conversations</button><button data-page="feedback"><span>✉</span>Help & feedback</button><button data-page="ads"><span>▣</span>Advertisements</button><button data-page="settings"><span>⚙</span>App settings</button>
+</nav></aside><main>
+<section id="page-overview"><div class="page-head"><div><h1>Overview</h1><p class="muted">Live data from the CLOSE AI Supabase project.</p></div><button class="btn" id="refresh">↻ Refresh data</button></div><div class="cards"><div class="card"><label>Registered profiles</label><div class="metric" id="stat-users">—</div></div><div class="card"><label>Conversations</label><div class="metric" id="stat-chats">—</div></div><div class="card"><label>Messages</label><div class="metric" id="stat-messages">—</div></div><div class="card"><label>Help messages</label><div class="metric" id="stat-feedback">—</div></div></div><div class="panel"><h2>Recent help messages</h2><div class="table-wrap"><table><thead><tr><th>Message</th><th>Status</th><th>Received</th></tr></thead><tbody id="recent-feedback"></tbody></table></div></div></section>
+<section id="page-users" class="hidden"><div class="page-head"><div><h1>Users</h1><p class="muted">Registered CLOSE AI profiles. Private authentication credentials are never exposed here.</p></div></div><div class="panel"><div class="table-wrap"><table><thead><tr><th>Display name</th><th>User ID</th><th>Joined</th></tr></thead><tbody id="users-list"></tbody></table></div></div></section>
+<section id="page-chats" class="hidden"><div class="page-head"><div><h1>Conversations</h1><p class="muted">Recent conversations stored by the Android app.</p></div></div><div class="panel"><div class="table-wrap"><table><thead><tr><th>Title</th><th>User ID</th><th>Updated</th></tr></thead><tbody id="chats-list"></tbody></table></div></div><div class="panel"><h2>Recent messages</h2><div class="table-wrap"><table><thead><tr><th>Role</th><th>Content</th><th>Created</th></tr></thead><tbody id="messages-list"></tbody></table></div></div></section>
+<section id="page-feedback" class="hidden"><div class="page-head"><div><h1>Help & feedback</h1><p class="muted">Messages submitted from the app's Help Center.</p></div></div><div class="panel"><div class="table-wrap"><table><thead><tr><th>Message</th><th>User</th><th>Status</th><th>Reply</th><th>Action</th></tr></thead><tbody id="feedback-list"></tbody></table></div></div></section>
+<section id="page-ads" class="hidden"><div class="page-head"><div><h1>Advertisements</h1><p class="muted">Create and control ad records for CLOSE AI.</p></div></div><div class="panel"><h2>Add advertisement</h2><form id="ad-form" class="form"><div class="field"><label>Title</label><input id="ad-title" required maxlength="120"></div><div class="field"><label>Placement</label><select id="ad-placement"><option value="home">Home</option><option value="chat">Chat</option><option value="library">Library</option><option value="settings">Settings</option></select></div><div class="field full"><label>Message / description</label><textarea id="ad-body" maxlength="1000"></textarea></div><div class="field"><label>Priority</label><input id="ad-priority" type="number" value="0"></div><div class="field"><label> </label><button class="btn primary" type="submit">＋ Create ad</button></div></form></div><div class="panel"><h2>Active and inactive ads</h2><div class="table-wrap"><table><thead><tr><th>Title</th><th>Placement</th><th>Priority</th><th>Status</th><th>Actions</th></tr></thead><tbody id="ads-list"></tbody></table></div></div></section>
+<section id="page-settings" class="hidden"><div class="page-head"><div><h1>App settings</h1><p class="muted">Shared settings stored in Supabase. Changes here are saved centrally.</p></div></div><div class="panel"><h2>Save a setting</h2><form id="setting-form" class="form"><div class="field"><label>Setting key</label><input id="setting-key" placeholder="maintenance_mode" required></div><div class="field"><label>Value (JSON)</label><input id="setting-value" placeholder='{"enabled":false}' required></div><div class="field full"><button class="btn primary" type="submit">Save setting</button></div></form></div><div class="panel"><h2>Stored settings</h2><div class="table-wrap"><table><thead><tr><th>Key</th><th>Value</th><th>Updated</th></tr></thead><tbody id="settings-list"></tbody></table></div></div></section>
+</main></div><div id="toast" class="toast hidden" role="status"></div>
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+// ✦ JA3FAR DEVELOPER ✦ إعدادات الربط العامة فقط؛ ممنوع وضع service_role داخل المتصفح.
+const SUPABASE_URL = 'https://kmnunwifxsgmwrkzxxof.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_CUd3Jn4txQ810QKqv4Nqlw_JJ4REsOg';
+const OWNER_USER_ID = '691d17fe-07cd-4178-a581-28f9f71592ed';
+const db = createClient(SUPABASE_URL, SUPABASE_KEY, { auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true } });
+let cached = {users:[],chats:[],messages:[],feedback:[],ads:[],settings:[]};
+
+const $ = id => document.getElementById(id);
+function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');setTimeout(()=>$('toast').classList.add('hidden'),3200);}
+function date(v){return v?new Date(v).toLocaleString(): '—';}
+function cell(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function rows(id, html){$(id).innerHTML=html||'<tr><td colspan="8" class="empty">No records yet</td></tr>';}
+function showPage(name){document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.add('hidden'));$('page-'+name).classList.remove('hidden');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));}
+document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
+
+async function authorize(session){
+  if(!session?.user){$('login-view').classList.remove('hidden');$('app-view').classList.add('hidden');$('logout').classList.add('hidden');$('who').textContent='';return;}
+  if(session.user.id!==OWNER_USER_ID){
+    await db.auth.signOut();
+    $('auth-status').textContent='Access denied: this account is not registered as the CLOSE AI owner.';
+    $('login-view').classList.remove('hidden');$('app-view').classList.add('hidden');return;
+  }
+  $('login-view').classList.add('hidden');$('app-view').classList.remove('hidden');$('logout').classList.remove('hidden');$('who').textContent=session.user.email||'Owner';
+  await loadData();
+}
+async function signIn(provider){$('auth-status').textContent='Redirecting to secure Supabase sign-in…';const {error}=await db.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin}});if(error)$('auth-status').textContent=error.message;}
+$('github-login').addEventListener('click',()=>signIn('github'));
+$('google-login').addEventListener('click',()=>signIn('google'));
+$('logout').addEventListener('click',async()=>{await db.auth.signOut();location.reload();});
+$('refresh').addEventListener('click',loadData);
+
+async function loadData(){
+  try{
+    const [u,c,m,f,a,s]=await Promise.all([
+      db.from('profiles').select('id,display_name,created_at').order('created_at',{ascending:false}).limit(100),
+      db.from('conversations').select('id,title,user_id,updated_at').order('updated_at',{ascending:false}).limit(100),
+      db.from('messages').select('id,role,content,created_at').order('created_at',{ascending:false}).limit(100),
+      db.from('suggestions').select('id,user_id,content,status,admin_reply,created_at').order('created_at',{ascending:false}).limit(100),
+      db.from('app_ads').select('*').order('priority',{ascending:false}),
+      db.from('app_settings').select('*').order('key')
+    ]);
+    for(const x of [u,c,m,f,a,s])if(x.error)throw x.error;
+    cached={users:u.data||[],chats:c.data||[],messages:m.data||[],feedback:f.data||[],ads:a.data||[],settings:s.data||[]};
+    $('stat-users').textContent=cached.users.length;$('stat-chats').textContent=cached.chats.length;$('stat-messages').textContent=cached.messages.length;$('stat-feedback').textContent=cached.feedback.length;
+    rows('users-list',cached.users.map(x=>'<tr><td>'+cell(x.display_name||'Unnamed')+'</td><td><code>'+cell(x.id)+'</code></td><td>'+date(x.created_at)+'</td></tr>').join(''));
+    rows('chats-list',cached.chats.map(x=>'<tr><td>'+cell(x.title)+'</td><td><code>'+cell(x.user_id)+'</code></td><td>'+date(x.updated_at)+'</td></tr>').join(''));
+    rows('messages-list',cached.messages.slice(0,30).map(x=>'<tr><td><span class="tag">'+cell(x.role)+'</span></td><td><div class="message">'+cell(x.content)+'</div></td><td>'+date(x.created_at)+'</td></tr>').join(''));
+    const feedbackHtml=cached.feedback.map(x=>'<tr><td><div class="message">'+cell(x.content)+'</div>'+(x.admin_reply?'<p class="muted">Reply: '+cell(x.admin_reply)+'</p>':'')+'</td><td><code>'+cell(x.user_id)+'</code></td><td><span class="tag '+(x.status==='replied'?'good':'warn')+'">'+cell(x.status||'new')+'</span></td><td><input data-reply="'+cell(x.id)+'" placeholder="Write a reply" value="'+cell(x.admin_reply||'')+'"></td><td><button class="btn primary" data-save-reply="'+cell(x.id)+'">Save reply</button></td></tr>').join('');
+    rows('feedback-list',feedbackHtml);
+    rows('recent-feedback',cached.feedback.slice(0,6).map(x=>'<tr><td>'+cell(x.content)+'</td><td><span class="tag">'+cell(x.status||'new')+'</span></td><td>'+date(x.created_at)+'</td></tr>').join(''));
+    rows('ads-list',cached.ads.map(x=>'<tr><td>'+cell(x.title)+'<div class="muted">'+cell(x.body)+'</div></td><td>'+cell(x.placement)+'</td><td>'+cell(x.priority)+'</td><td><span class="tag '+(x.active?'good':'warn')+'">'+(x.active?'Active':'Paused')+'</span></td><td><div class="actions"><button class="btn" data-toggle-ad="'+cell(x.id)+'">'+(x.active?'Pause':'Activate')+'</button><button class="btn danger" data-delete-ad="'+cell(x.id)+'">Delete</button></div></td></tr>').join(''));
+    rows('settings-list',cached.settings.map(x=>'<tr><td>'+cell(x.key)+'</td><td><code>'+cell(JSON.stringify(x.value))+'</code></td><td>'+date(x.updated_at)+'</td></tr>').join(''));
+  }catch(e){toast('Could not load data: '+(e.message||e));}
+}
+
+$('feedback-list').addEventListener('click',async e=>{
+ const id=e.target.dataset.saveReply;if(!id)return;
+ const reply=document.querySelector('[data-reply="'+CSS.escape(id)+'"]')?.value||'';
+ const {error}=await db.from('suggestions').update({admin_reply:reply,status:'replied',replied_at:new Date().toISOString()}).eq('id',id);
+ if(error)toast(error.message);else{toast('Reply saved.');await loadData();}
+});
+$('ads-list').addEventListener('click',async e=>{
+ const toggle=e.target.dataset.toggleAd,del=e.target.dataset.deleteAd;
+ if(toggle){const ad=cached.ads.find(x=>x.id===toggle);const {error}=await db.from('app_ads').update({active:!ad.active,updated_at:new Date().toISOString()}).eq('id',toggle);if(error)toast(error.message);else{toast('Advertisement updated.');await loadData();}}
+ if(del){if(!confirm('Delete this advertisement?'))return;const {error}=await db.from('app_ads').delete().eq('id',del);if(error)toast(error.message);else{toast('Advertisement deleted.');await loadData();}}
+});
+$('ad-form').addEventListener('submit',async e=>{
+ e.preventDefault();const payload={title:$('ad-title').value.trim(),body:$('ad-body').value.trim(),placement:$('ad-placement').value,priority:Number($('ad-priority').value)||0};
+ const {error}=await db.from('app_ads').insert(payload);if(error)toast(error.message);else{e.target.reset();$('ad-priority').value='0';toast('Advertisement created.');await loadData();}
+});
+$('setting-form').addEventListener('submit',async e=>{
+ e.preventDefault();let value;try{value=JSON.parse($('setting-value').value);}catch{toast('Value must be valid JSON.');return;}
+ const {error}=await db.from('app_settings').upsert({key:$('setting-key').value.trim(),value,updated_at:new Date().toISOString()});
+ if(error)toast(error.message);else{toast('Setting saved.');await loadData();}
+});
+db.auth.onAuthStateChange((_event,session)=>{authorize(session);});
+const {data:{session}}=await db.auth.getSession();await authorize(session);
+
+// ✦ JA3FAR DEVELOPER ✦
+// ⏤͟͟͞͞⸙ְ̻࠭🐤ᩙ 𝐉3𝐈𝐅𝐀𝐑 𑂘⃘۪〬🫐ᩙ⸙ְ̻࠭
+// https://whatsapp.com/channel/0029Vb7s0xvGJP8DmjzHGb2L
+</script>
+</body></html>

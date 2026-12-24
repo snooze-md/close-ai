@@ -390,6 +390,7 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
     var accessToken by remember { mutableStateOf(prefs.getString("supabase_access_token", "") ?: "") }
     var currentConversationId by remember { mutableStateOf<String?>(null) }
     var cloudConversations by remember { mutableStateOf<List<CloudConversation>>(emptyList()) }
+    var cloudAds by remember { mutableStateOf<List<CloudAd>>(emptyList()) }
     var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
     closeAiDarkState.value = darkMode
 
@@ -398,6 +399,10 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
         if (authenticated && accessToken.isNotBlank()) {
             try { cloudConversations = CloseAiCloud.conversations(accessToken) }
             catch (_: Exception) { cloudConversations = emptyList() }
+            try { cloudAds = CloseAiCloud.activeAds(accessToken) }
+            catch (_: Exception) { cloudAds = emptyList() }
+        } else {
+            cloudAds = emptyList()
         }
     }
 
@@ -469,6 +474,23 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
                     MenuRow(Icons.Default.Tune, "Personalization") { page = MenuPage.PERSONALIZE; showMenu = false }
                     MenuRow(Icons.Default.HelpOutline, "Help center") { page = MenuPage.HELP; showMenu = false }
                     MenuRow(Icons.Default.Info, "About CLOSE AI") { page = MenuPage.ABOUT; showMenu = false }
+                }
+            }
+        }
+
+        // ✦ JA3FAR DEVELOPER ✦ عرض الإعلان النشط اللي المالك تحكم فيه من لوحة CLOSE AI.
+        if (page == MenuPage.CHAT) {
+            cloudAds.firstOrNull { it.placement == "home" || it.placement == "chat" }?.let { ad ->
+                Surface(
+                    color = Soft,
+                    shape = RoundedCornerShape(13.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                ) {
+                    Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
+                        Text("SPONSORED", color = SubText, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text(ad.title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        if (ad.body.isNotBlank()) Text(ad.body, color = SubText, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
                 }
             }
         }

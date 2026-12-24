@@ -104,7 +104,7 @@ $('setting-form').addEventListener('submit',async e=>{
  const {error}=await db.from('app_settings').upsert({key:$('setting-key').value.trim(),value,updated_at:new Date().toISOString()});
  if(error)toast(error.message);else{toast('Setting saved.');await loadData();}
 });
-db.auth.onAuthStateChange((_event,session)=>{authorize(session);});
+db.auth.onAuthStateChange((_event,session)=>{queueMicrotask(()=>authorize(session));});
 const {data:{session}}=await db.auth.getSession();await authorize(session);
 
 // ✦ JA3FAR DEVELOPER ✦

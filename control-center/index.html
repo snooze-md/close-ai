@@ -20,7 +20,7 @@
 <button class="active" data-page="overview"><span>◫</span>Overview</button><button data-page="users"><span>♙</span>Users</button><button data-page="chats"><span>▤</span>Conversations</button><button data-page="feedback"><span>✉</span>Help & feedback</button><button data-page="ads"><span>▣</span>Advertisements</button><button data-page="settings"><span>⚙</span>App settings</button>
 </nav></aside><main>
 <section id="page-overview"><div class="page-head"><div><h1>Overview</h1><p class="muted">Live data from the CLOSE AI Supabase project.</p></div><button class="btn" id="refresh">↻ Refresh data</button></div><div class="cards"><div class="card"><label>Registered profiles</label><div class="metric" id="stat-users">—</div></div><div class="card"><label>Conversations</label><div class="metric" id="stat-chats">—</div></div><div class="card"><label>Messages</label><div class="metric" id="stat-messages">—</div></div><div class="card"><label>Help messages</label><div class="metric" id="stat-feedback">—</div></div></div><div class="panel"><h2>Recent help messages</h2><div class="table-wrap"><table><thead><tr><th>Message</th><th>Status</th><th>Received</th></tr></thead><tbody id="recent-feedback"></tbody></table></div></div></section>
-<section id="page-users" class="hidden"><div class="page-head"><div><h1>Users</h1><p class="muted">Registered CLOSE AI profiles. Private authentication credentials are never exposed here.</p></div></div><div class="panel"><div class="table-wrap"><table><thead><tr><th>Display name</th><th>User ID</th><th>Joined</th></tr></thead><tbody id="users-list"></tbody></table></div></div></section>
+<section id="page-users" class="hidden"><div class="page-head"><div><h1>Users</h1><p class="muted">Registered CLOSE AI profiles. Private authentication credentials are never exposed here.</p></div></div><div class="panel"><div class="table-wrap"><table><thead><tr><th>Display name</th><th>Email</th><th>Provider</th><th>User ID</th><th>Joined</th><th>Last sign-in</th></tr></thead><tbody id="users-list"></tbody></table></div></div></section>
 <section id="page-chats" class="hidden"><div class="page-head"><div><h1>Conversations</h1><p class="muted">Recent conversations stored by the Android app.</p></div></div><div class="panel"><div class="table-wrap"><table><thead><tr><th>Title</th><th>User ID</th><th>Updated</th></tr></thead><tbody id="chats-list"></tbody></table></div></div><div class="panel"><h2>Recent messages</h2><div class="table-wrap"><table><thead><tr><th>Role</th><th>Content</th><th>Created</th></tr></thead><tbody id="messages-list"></tbody></table></div></div></section>
 <section id="page-feedback" class="hidden"><div class="page-head"><div><h1>Help & feedback</h1><p class="muted">Messages submitted from the app's Help Center.</p></div></div><div class="panel"><div class="table-wrap"><table><thead><tr><th>Message</th><th>User</th><th>Status</th><th>Reply</th><th>Action</th></tr></thead><tbody id="feedback-list"></tbody></table></div></div></section>
 <section id="page-ads" class="hidden"><div class="page-head"><div><h1>Advertisements</h1><p class="muted">Create and control ad records for CLOSE AI.</p></div></div><div class="panel"><h2>Add advertisement</h2><form id="ad-form" class="form"><div class="field"><label>Title</label><input id="ad-title" required maxlength="120"></div><div class="field"><label>Placement</label><select id="ad-placement"><option value="home">Home</option><option value="chat">Chat</option><option value="library">Library</option><option value="settings">Settings</option></select></div><div class="field full"><label>Message / description</label><textarea id="ad-body" maxlength="1000"></textarea></div><div class="field"><label>Priority</label><input id="ad-priority" type="number" value="0"></div><div class="field"><label> </label><button class="btn primary" type="submit">＋ Create ad</button></div></form></div><div class="panel"><h2>Active and inactive ads</h2><div class="table-wrap"><table><thead><tr><th>Title</th><th>Placement</th><th>Priority</th><th>Status</th><th>Actions</th></tr></thead><tbody id="ads-list"></tbody></table></div></div></section>
@@ -63,18 +63,25 @@ $('refresh').addEventListener('click',loadData);
 
 async function loadData(){
   try{
-    const [u,c,m,f,a,s]=await Promise.all([
-      db.from('profiles').select('id,display_name,created_at').order('created_at',{ascending:false}).limit(100),
+    const [u,c,m,f,a,s,counts]=await Promise.all([
+      db.functions.invoke('owner-users',{method:'POST'}),
       db.from('conversations').select('id,title,user_id,updated_at').order('updated_at',{ascending:false}).limit(100),
       db.from('messages').select('id,role,content,created_at').order('created_at',{ascending:false}).limit(100),
       db.from('suggestions').select('id,user_id,content,status,admin_reply,created_at').order('created_at',{ascending:false}).limit(100),
       db.from('app_ads').select('*').order('priority',{ascending:false}),
-      db.from('app_settings').select('*').order('key')
+      db.from('app_settings').select('*').order('key'),
+      Promise.all([
+        db.from('profiles').select('id',{count:'exact',head:true}),
+        db.from('conversations').select('id',{count:'exact',head:true}),
+        db.from('messages').select('id',{count:'exact',head:true}),
+        db.from('suggestions').select('id',{count:'exact',head:true})
+      ])
     ]);
-    for(const x of [u,c,m,f,a,s])if(x.error)throw x.error;
-    cached={users:u.data||[],chats:c.data||[],messages:m.data||[],feedback:f.data||[],ads:a.data||[],settings:s.data||[]};
-    $('stat-users').textContent=cached.users.length;$('stat-chats').textContent=cached.chats.length;$('stat-messages').textContent=cached.messages.length;$('stat-feedback').textContent=cached.feedback.length;
-    rows('users-list',cached.users.map(x=>'<tr><td>'+cell(x.display_name||'Unnamed')+'</td><td><code>'+cell(x.id)+'</code></td><td>'+date(x.created_at)+'</td></tr>').join(''));
+    if(u.error)throw u.error;
+    for(const x of [c,m,f,a,s,...counts])if(x.error)throw x.error;
+    cached={users:u.data?.users||[],chats:c.data||[],messages:m.data||[],feedback:f.data||[],ads:a.data||[],settings:s.data||[]};
+    $('stat-users').textContent=counts[0].count??cached.users.length;$('stat-chats').textContent=counts[1].count??cached.chats.length;$('stat-messages').textContent=counts[2].count??cached.messages.length;$('stat-feedback').textContent=counts[3].count??cached.feedback.length;
+    rows('users-list',cached.users.map(x=>'<tr><td>'+cell(x.display_name||'Unnamed')+'</td><td>'+cell(x.email||'—')+'</td><td>'+cell(x.provider||'—')+'</td><td><code>'+cell(x.id)+'</code></td><td>'+date(x.created_at)+'</td><td>'+date(x.last_sign_in_at)+'</td></tr>').join(''));
     rows('chats-list',cached.chats.map(x=>'<tr><td>'+cell(x.title)+'</td><td><code>'+cell(x.user_id)+'</code></td><td>'+date(x.updated_at)+'</td></tr>').join(''));
     rows('messages-list',cached.messages.slice(0,30).map(x=>'<tr><td><span class="tag">'+cell(x.role)+'</span></td><td><div class="message">'+cell(x.content)+'</div></td><td>'+date(x.created_at)+'</td></tr>').join(''));
     const feedbackHtml=cached.feedback.map(x=>'<tr><td><div class="message">'+cell(x.content)+'</div>'+(x.admin_reply?'<p class="muted">Reply: '+cell(x.admin_reply)+'</p>':'')+'</td><td><code>'+cell(x.user_id)+'</code></td><td><span class="tag '+(x.status==='replied'?'good':'warn')+'">'+cell(x.status||'new')+'</span></td><td><input data-reply="'+cell(x.id)+'" placeholder="Write a reply" value="'+cell(x.admin_reply||'')+'"></td><td><button class="btn primary" data-save-reply="'+cell(x.id)+'">Save reply</button></td></tr>').join('');

@@ -33,6 +33,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const SUPABASE_URL = 'https://kmnunwifxsgmwrkzxxof.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_CUd3Jn4txQ810QKqv4Nqlw_JJ4REsOg';
 const OWNER_USER_ID = '691d17fe-07cd-4178-a581-28f9f71592ed';
+const AUTH_REDIRECT_URL = 'https://close-ai-owner.vercel.app';
 const db = createClient(SUPABASE_URL, SUPABASE_KEY, { auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true } });
 let cached = {users:[],chats:[],messages:[],feedback:[],ads:[],settings:[]};
 
@@ -54,7 +55,7 @@ async function authorize(session){
   $('login-view').classList.add('hidden');$('app-view').classList.remove('hidden');$('logout').classList.remove('hidden');$('who').textContent=session.user.email||'Owner';
   await loadData();
 }
-async function signIn(provider){$('auth-status').textContent='Redirecting to secure Supabase sign-in…';const {error}=await db.auth.signInWithOAuth({provider,options:{redirectTo:window.location.origin}});if(error)$('auth-status').textContent=error.message;}
+async function signIn(provider){$('auth-status').textContent='Redirecting to secure Supabase sign-in…';const {error}=await db.auth.signInWithOAuth({provider,options:{redirectTo:AUTH_REDIRECT_URL}});if(error)$('auth-status').textContent=error.message;}
 $('github-login').addEventListener('click',()=>signIn('github'));
 $('google-login').addEventListener('click',()=>signIn('google'));
 $('logout').addEventListener('click',async()=>{await db.auth.signOut();location.reload();});

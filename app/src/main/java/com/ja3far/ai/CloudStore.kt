@@ -36,9 +36,19 @@ private suspend fun cloudRequest(token: String, path: String, method: String = "
     }
 
 data class CloudConversation(val id: String, val title: String, val updatedAt: String)
+data class CloudAd(val id: String, val title: String, val body: String, val placement: String)
 data class CloudChatMessage(val id: String, val role: String, val content: String, val createdAt: String)
 
 object CloseAiCloud {
+    // ✦ JA3FAR DEVELOPER ✦ جلب الإعلانات النشطة من لوحة المالك وعرض إعلانات الصفحة الرئيسية.
+    suspend fun activeAds(token: String): List<CloudAd> {
+        val json = JSONArray(cloudRequest(token, "app_ads?select=id,title,body,placement,priority&active=eq.true&order=priority.desc"))
+        return List(json.length()) { i ->
+            val item = json.getJSONObject(i)
+            CloudAd(item.getString("id"), item.optString("title"), item.optString("body"), item.optString("placement", "home"))
+        }
+    }
+
     suspend fun chatCompletion(token: String, prompt: String, imageBase64: String? = null, mimeType: String = "image/jpeg"): String = withContext(Dispatchers.IO) {
         val connection = (URL("$CloseAiProjectUrl/functions/v1/close-ai-chat").openConnection() as HttpURLConnection)
         try {

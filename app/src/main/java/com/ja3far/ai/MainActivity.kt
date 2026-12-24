@@ -478,19 +478,27 @@ fun CloseAiApp(oauthCallback: Uri?, onOAuthCallbackConsumed: () -> Unit, onStart
             }
         }
 
-        // ✦ JA3FAR DEVELOPER ✦ عرض الإعلان النشط اللي المالك تحكم فيه من لوحة CLOSE AI.
-        if (page == MenuPage.CHAT) {
-            cloudAds.firstOrNull { it.placement == "home" || it.placement == "chat" }?.let { ad ->
-                Surface(
-                    color = Soft,
-                    shape = RoundedCornerShape(13.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
-                ) {
-                    Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
-                        Text("SPONSORED", color = SubText, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(ad.title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        if (ad.body.isNotBlank()) Text(ad.body, color = SubText, fontSize = 11.sp, lineHeight = 16.sp)
-                    }
+        // ✦ JA3FAR DEVELOPER ✦ عرض الإعلان حسب مكانه اللي حدده المالك من لوحة التحكم.
+        val adPlacement = when (page) {
+            MenuPage.CHAT -> "chat"
+            MenuPage.LIBRARY -> "library"
+            MenuPage.SETTINGS -> "settings"
+            else -> null
+        }
+        val pageAd = adPlacement?.let { target ->
+            cloudAds.firstOrNull { it.placement == target }
+                ?: if (target == "chat") cloudAds.firstOrNull { it.placement == "home" } else null
+        }
+        pageAd?.let { ad ->
+            Surface(
+                color = Soft,
+                shape = RoundedCornerShape(13.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+            ) {
+                Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
+                    Text("SPONSORED", color = SubText, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(ad.title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (ad.body.isNotBlank()) Text(ad.body, color = SubText, fontSize = 11.sp, lineHeight = 16.sp)
                 }
             }
         }
